@@ -65,4 +65,39 @@
       wasShown = shown;
     }).observe(win, { attributes: true, childList: true, characterData: true, subtree: true });
   }
+  /* quick Call button at the top (mobile friendly): mirrors the Call / Mute buttons in the chat card */
+  var vb = document.getElementById('voiceBtn'), mb = document.getElementById('muteBtn'),
+      chat = document.getElementById('chatCard'), wrap = document.querySelector('.wrap');
+  if (vb && mb && chat && wrap) {
+    var st = document.createElement('style');
+    st.textContent =
+      '#callFab{position:sticky;top:max(8px,env(safe-area-inset-top));z-index:40;display:flex;justify-content:flex-end;gap:8px;margin-bottom:-6px;pointer-events:none}' +
+      '#callFab[hidden]{display:none}' +
+      '#callFab button{pointer-events:auto;min-height:44px;padding:8px 16px;border:0;border-radius:999px;font:inherit;font-weight:800;font-size:.95rem;color:#fff;background:#1a9e5c;box-shadow:0 4px 12px rgba(0,0,0,.28);cursor:pointer}' +
+      '#callFab button:active{transform:scale(.96)}' +
+      '#callFab button.on{background:#d64545}' +
+      '#callFab button.mute{background:#4b5563}' +
+      '#callFab button.ring{animation:fabRing 1.4s ease-in-out infinite}' +
+      '@keyframes fabRing{0%,100%{box-shadow:0 4px 12px rgba(0,0,0,.28),0 0 0 0 rgba(26,158,92,.55)}50%{box-shadow:0 4px 12px rgba(0,0,0,.28),0 0 0 9px rgba(26,158,92,0)}}';
+    document.head.appendChild(st);
+    var fab = document.createElement('div'); fab.id = 'callFab'; fab.hidden = true;
+    var fc = document.createElement('button'); fc.type = 'button'; fc.setAttribute('aria-label', 'Call');
+    var fm = document.createElement('button'); fm.type = 'button'; fm.className = 'mute'; fm.hidden = true;
+    fab.appendChild(fm); fab.appendChild(fc); wrap.insertBefore(fab, wrap.firstChild);
+    fc.onclick = function () { vb.click(); };
+    fm.onclick = function () { mb.click(); };
+    var note = document.getElementById('chatNote');
+    var syncFab = function () {
+      fab.hidden = chat.hidden;
+      var on = vb.classList.contains('on');
+      fc.textContent = on ? '\uD83D\uDCF4 End call' : '\uD83D\uDCDE Call';
+      fc.classList.toggle('on', on);
+      fc.classList.toggle('ring', !on && !!note && /is talking/.test(note.textContent));
+      fm.hidden = mb.hidden; fm.textContent = mb.textContent;
+    };
+    var obs = new MutationObserver(syncFab), o = { attributes: true, childList: true, subtree: true, characterData: true };
+    obs.observe(vb, o); obs.observe(mb, o); obs.observe(chat, { attributes: true, attributeFilter: ['hidden'] });
+    if (note) obs.observe(note, o);
+    syncFab();
+  }
 })();
