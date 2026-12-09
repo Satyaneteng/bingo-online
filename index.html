@@ -158,7 +158,7 @@ select.sel{font-size:16px;padding:8px 10px;border-radius:10px;border:2px solid v
 </section>
 <section class="card chat" id="chatCard" hidden>
 <div class="chathead"><span>💬 Chat &amp; voice</span>
-<div class="vbtns"><button class="small" id="voiceBtn" type="button">🎧 Join voice</button><button class="small" id="muteBtn" type="button" hidden>🎙️ Mute</button></div>
+<div class="vbtns"><button class="small" id="voiceBtn" type="button">📞 Call</button><button class="small" id="muteBtn" type="button" hidden>🎙️ Mute</button></div>
 </div>
 <div class="msgs" id="msgs" aria-live="polite"></div>
 <div class="chatrow">
@@ -253,7 +253,7 @@ if(mode==='solo'){applySize(+$('size').value);gameNo++;soloNew()}
 else if(mode==='online'&&isHost&&G&&G.status!=='playing'){applySize(+$('size').value);S.size=N;hostBroadcast()}
 };
 // ---------- ONLINE (peer-to-peer; the host's page is the game server) ----------
-const PEER_OPTS=window.PEER_OPTS||{debug:0,config:{iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:global.stun.twilio.com:3478'}]}};
+const PEER_OPTS=window.PEER_OPTS||{debug:0,config:{iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:global.stun.twilio.com:3478'},{urls:['turn:openrelay.metered.ca:80','turn:openrelay.metered.ca:443','turn:openrelay.metered.ca:443?transport=tcp','turns:openrelay.metered.ca:443?transport=tcp'],username:'openrelayproject',credential:'openrelayproject'}],iceCandidatePoolSize:4}};
 let hostAway=false, lastPong=0, pingTimer=null, resuming=false, roomClosed=false;
 let peer=null, isHost=false, code='', hostConn=null, G=null, S=null, P=new Map(), boardKey='', claimed='', lastLines=-1, myPid='', leaving=false, retryTimer=null, openTimer=null;
 function newCode(){let s='';const r=new Uint32Array(5);try{crypto.getRandomValues(r)}catch(e){for(let i=0;i<5;i++)r[i]=Math.random()*1e9}for(let i=0;i<5;i++)s+=CODE_CHARS[r[i]%CODE_CHARS.length];return s}
@@ -533,31 +533,37 @@ const speakers=new Set();
 for(const k in meters){const m=meters[k];m.an.getByteTimeDomainData(m.buf);let mx=0;for(const v of m.buf)mx=Math.max(mx,Math.abs(v-128));if(mx>14)speakers.add(k)}
 document.querySelectorAll('#plist .chip').forEach(c=>{const pid=c.dataset.pid;const mine=pid&&pid===myPid&&!muted;c.classList.toggle('speaking',!!pid&&(speakers.has(pid)||(mine&&speakers.has('me'))))})
 },200);
+function callName(pid){const p=G&&G.players.find(x=>x.pid===pid);return p&&p.name||'a friend'}
 function wireCall(call){
-calls[call.peer]=call;
+calls[call.peer]=call;let got=false;const nm=callName(call.peer);
+$('chatNote').textContent='📞 Connecting to '+nm+'…';
+const giveUp=setTimeout(()=>{if(!got&&calls[call.peer]===call){$('chatNote').textContent='📞 Could not connect to '+nm+' yet — retrying…';try{call.close()}catch(e){}}},15000);
+try{call.peerConnection&&call.peerConnection.addEventListener('iceconnectionstatechange',()=>{const s=call.peerConnection.iceConnectionState;if(s==='failed'&&!got)$('chatNote').textContent='📞 Network blocked the call with '+nm+' — retrying…';if((s==='disconnected'||s==='failed')&&got)$('chatNote').textContent='📞 Call with '+nm+' dropped — reconnecting…'})}catch(e){}
 call.on('stream',s=>{
+got=true;clearTimeout(giveUp);$('chatNote').textContent='📞 Talking with '+nm+'. Use headphones to avoid echo.';
 let a=document.getElementById('a_'+call.peer);if(!a){a=document.createElement('audio');a.id='a_'+call.peer;a.autoplay=true;a.setAttribute('playsinline','');$('audioBox').appendChild(a)}
-a.srcObject=s;a.play&&a.play().catch(()=>{});watch(call.peer,s);
+a.srcObject=s;a.play&&a.play().catch(()=>{$('chatNote').textContent='📞 Tap anywhere on the page to hear '+nm+'.';document.addEventListener('click',()=>a.play().catch(()=>{}),{once:true})});watch(call.peer,s);
 });
-const end=()=>{delete calls[call.peer];const a=document.getElementById('a_'+call.peer);if(a)a.remove();delete meters[call.peer]};
+const end=()=>{clearTimeout(giveUp);if(calls[call.peer]===call)delete calls[call.peer];const a=document.getElementById('a_'+call.peer);if(a)a.remove();delete meters[call.peer]};
 call.on('close',end);call.on('error',end);
 }
 function onIncomingCall(call){if(!localStream){try{call.close()}catch(e){}return}call.answer(localStream);wireCall(call)}
+setInterval(()=>{if(localStream)try{syncVoice()}catch(e){}},5000);
 async function startVoice(){
 if(localStream)return;if(!micOK())return;
 try{localStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}})}catch(e){$('chatNote').textContent='Microphone blocked. Allow the microphone for this page in your browser settings.';return}
 muted=false;watch('me',localStream);
 const c=audioCtx();if(c&&c.state==='suspended')c.resume();
-$('voiceBtn').textContent='📴 Leave voice';$('voiceBtn').classList.add('on');$('muteBtn').hidden=false;$('muteBtn').textContent='🎙️ Mute';
-$('chatNote').textContent='You are in the voice call. Use headphones to avoid echo.';
+$('voiceBtn').textContent='📴 End call';$('voiceBtn').classList.add('on');$('muteBtn').hidden=false;$('muteBtn').textContent='🎙️ Mute';
+$('chatNote').textContent='You are on the call. Use headphones to avoid echo. Waiting for friends to join the call…';
 send({t:'voice',on:true});
 }
 function stopVoice(silent){
 if(!localStream)return;
 localStream.getTracks().forEach(t=>t.stop());localStream=null;delete meters.me;
 for(const k in calls){try{calls[k].close()}catch(e){}}calls={};$('audioBox').textContent='';meters={};
-$('voiceBtn').textContent='🎧 Join voice';$('voiceBtn').classList.remove('on');$('muteBtn').hidden=true;
-if(!silent){$('chatNote').textContent='You left the voice call.';send({t:'voice',on:false})}
+$('voiceBtn').textContent='📞 Call';$('voiceBtn').classList.remove('on');$('muteBtn').hidden=true;
+if(!silent){$('chatNote').textContent='You ended the call.';send({t:'voice',on:false})}
 }
 function syncVoice(){
 if(!G||!localStream||!peer)return;
