@@ -134,6 +134,14 @@ function advanceTurn(){
 const n=S.order.length;if(!n)return;S.turn++;
 for(let i=0;i<n;i++){const p=P.get(S.order[S.turn%n]);if(p&&p.online&&!p.left)return;S.turn++}
 }
+function removePlayer(tok){
+if(!isHost||!S||tok===myTok)return;const p=P.get(tok);if(!p||p.online)return;
+const n=S.order.length, idx=S.order.indexOf(tok), cu=n?S.order[S.turn%n]:null;
+p.left=true;p.conn=null;S.voice=S.voice.filter(t=>t!==tok);
+if(idx>=0){S.order=S.order.filter(t=>t!==tok);
+if(S.order.length){if(cu===tok){S.turn=idx-1+S.order.length;advanceTurn()}else S.turn=Math.max(0,S.order.indexOf(cu))}else S.turn=0}
+sysMsg((p.name||'Player')+' was removed');hostBroadcast();
+}
 function hostHandle(tok,m){
 if(!m||!S)return;const p=P.get(tok);if(!p)return;
 if(m.t==='call'){
@@ -251,7 +259,9 @@ c.className='chip'+(G.status==='playing'&&currentTurn()===p.tok?' turn':'')+(win
 const nm=document.createElement('b');nm.textContent=(G.voice.includes(p.tok)?'🎙️ ':'')+(p.name||'Player');c.appendChild(nm);
 const sm=document.createElement('small');
 sm.textContent=[p.tok===myTok?'you':'',p.tok===G.host?'host':'',(p.online&&!(away&&p.tok===G.host))?'':'offline',G.status!=='lobby'&&G.order.includes(p.tok)?(Math.min(p.lines,5)+'/5'):'',winners[p.tok]!=null?'🏆':''].filter(Boolean).join(' · ');
-c.appendChild(sm);PL.appendChild(c);
+c.appendChild(sm);
+if(amHost&&isHost&&p.tok!==myTok&&!p.online){const x=document.createElement('button');x.type='button';x.textContent='✕';x.title='Remove '+(p.name||'player');x.setAttribute('aria-label','Remove '+(p.name||'player'));x.style.cssText='margin-left:6px;border:0;background:none;color:inherit;font:inherit;font-weight:900;cursor:pointer;padding:0 2px;line-height:1';x.onclick=e=>{e.stopPropagation();removePlayer(p.tok)};c.appendChild(x)}
+PL.appendChild(c);
 });
 // lobby
 const lob=$('lobbyCtl');$('game').prepend(sizeBarEl);lob.textContent='';lob.hidden=true;
@@ -268,7 +278,7 @@ roomMsg('Share the code '+code+' with friends. Start when everyone has joined.')
 }else roomMsg(away?'⏳ Host is away — waiting for the host to come back…':'Waiting for the host to start the game…');
 syncVoice();return;
 }
-$('game').hidden=false;
+$('game').hidden=false;{const spec=!inGame;$('letters').hidden=spec;$('board').hidden=spec}
 const key=code+'|'+G.round+'|'+N;
 if(boardKey!==key){
 const saved=lsGet('bingo-board-'+code);
@@ -292,11 +302,11 @@ $('win').hidden=false;$('win').textContent=winners[myTok]!=null?'🎉 BINGO! You
 $('win').hidden=true;
 tb.textContent=away?'⏳ Host is away — waiting for the host to come back…':!inGame?'Game in progress — you\'ll join next round':myTurn?'Your turn — tap a number to call it':'Waiting for '+nameOf(currentTurn())+' to call…';
 }
-$('status').innerHTML=G.last?esc(nameOf(G.last.by))+' called <b>'+esc(G.last.n)+'</b> · Your lines: '+Math.min(done.length,5)+'/5':'Round '+G.round+' started — '+esc(nameOf(currentTurn()))+' calls first.';
+$('status').innerHTML=!inGame?'👀 Watching this round':G.last?esc(nameOf(G.last.by))+' called <b>'+esc(G.last.n)+'</b> · Your lines: '+Math.min(done.length,5)+'/5':'Round '+G.round+' started — '+esc(nameOf(currentTurn()))+' calls first.';
 const C=$('calls');C.textContent='';calls.forEach(n=>{const s=document.createElement('span');s.textContent=n;C.appendChild(s)});$('callCount').textContent=calls.length;
 $('skipBtn').hidden=!(amHost&&G.status==='playing');
 $('roundBtn').hidden=!(amHost&&G.status==='done');
-roomMsg(away?'Your game is saved — it continues when the host returns.':amHost&&G.status==='done'?'Pick a board size if you like, then start a new round.':'');
+roomMsg(away?'Your game is saved — it continues when the host returns.':amHost&&G.status==='done'?'Pick a board size if you like, then start a new round.':!inGame?'You joined during a game — you will play in the next round.':'');
 syncVoice();
 }
 $('skipBtn').onclick=()=>{if(isHost&&S.status==='playing'){advanceTurn();hostBroadcast()}};
