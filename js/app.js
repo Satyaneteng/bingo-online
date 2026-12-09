@@ -77,7 +77,7 @@ else if(mode==='online'&&isHost&&G&&G.status!=='playing'){applySize(+$('size').v
 };
 // ---------- ONLINE (peer-to-peer; the host's page is the game server) ----------
 const PEER_OPTS=window.PEER_OPTS||{debug:0,config:{iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:global.stun.twilio.com:3478'},{urls:['turn:openrelay.metered.ca:80','turn:openrelay.metered.ca:443','turn:openrelay.metered.ca:443?transport=tcp','turns:openrelay.metered.ca:443?transport=tcp'],username:'openrelayproject',credential:'openrelayproject'}],iceCandidatePoolSize:4}};
-let hostAway=false, lastPong=0, pingTimer=null, resuming=false, roomClosed=false;
+let hostAway=false, lastPong=0, pingTimer=null, resuming=false, roomClosed=false, restoreTimer=null, restoreTries=0, needTap=false;
 let peer=null, isHost=false, code='', hostConn=null, G=null, S=null, P=new Map(), boardKey='', claimed='', lastLines=-1, myPid='', leaving=false, retryTimer=null, openTimer=null;
 function newCode(){let s='';const r=new Uint32Array(5);try{crypto.getRandomValues(r)}catch(e){for(let i=0;i<5;i++)r[i]=Math.random()*1e9}for(let i=0;i<5;i++)s+=CODE_CHARS[r[i]%CODE_CHARS.length];return s}
 function homeMsg(t){$('homeMsg').textContent=t}
@@ -92,7 +92,7 @@ isHost=true;code=c;leaving=false;roomClosed=false;hostAway=false;
 peer=new Peer(PEER_PREFIX+c,PEER_OPTS);
 clearTimeout(openTimer);openTimer=setTimeout(()=>{if(!peer||!peer.open)homeMsg('Cannot reach the matchmaking server. Check your internet and try again.')},12000);
 peer.on('open',id=>{
-clearTimeout(openTimer);myPid=id;
+clearTimeout(openTimer);myPid=id;restoreTries=0;
 if(restore){S=restore.S;P=new Map();restore.players.forEach(p=>P.set(p.tok,Object.assign({conn:null,pid:'',online:false},p)));S.voice=[]}
 else{S={size:N,status:'lobby',order:[],turn:0,calls:[],last:null,winners:null,round:0,voice:[]};P=new Map()}
 const me=P.get(myTok)||{tok:myTok,name:player,joined:Date.now(),lines:0};
@@ -117,7 +117,9 @@ conn.on('close',gone);conn.on('error',gone);
 });
 peer.on('error',e=>{
 if(e.type==='unavailable-id'){
-if(restore){homeMsg('Reconnecting your room…');setTimeout(()=>{peer.destroy();startHost(c,restore)},3000);return}
+if(restore){restoreTries++;try{peer.destroy()}catch(x){}
+if(restoreTries>5){restoreTries=0;peer=null;lsSet('bingo-room',null);$('rejoinBtn').hidden=true;homeMsg('Room '+c+' is still open somewhere else (another tab or phone). Close it there, or create a new game.');return}
+homeMsg('Reconnecting your room… ('+restoreTries+'/5)');clearTimeout(restoreTimer);restoreTimer=setTimeout(()=>{if(!leaving)startHost(c,restore)},3000);return}
 peer.destroy();startHost(newCode(),null)}
 else if(e.type==='network'||e.type==='server-error'||e.type==='socket-error')homeMsg('Cannot reach the matchmaking server. Check your internet.');
 });
@@ -204,7 +206,7 @@ roomMsg('⏳ Looking for the host… you will join automatically when the host i
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&hostAway&&!isHost&&!leaving&&!roomClosed&&peer&&!peer.destroyed){clearTimeout(retryTimer);connectHost(false)}});
 function scheduleRetry(){clearTimeout(retryTimer);retryTimer=setTimeout(()=>{if(!leaving&&peer&&!peer.destroyed&&!(hostConn&&hostConn.open))connectHost(false)},3000)}
-function cleanupPeer(){leaving=true;hostAway=false;resuming=false;clearInterval(pingTimer);clearTimeout(retryTimer);clearTimeout(openTimer);stopVoice(true);try{peer&&peer.destroy()}catch(e){}peer=null;hostConn=null;G=null;S=null;P=new Map()}
+function cleanupPeer(){leaving=true;clearTimeout(restoreTimer);restoreTries=0;hostAway=false;resuming=false;clearInterval(pingTimer);clearTimeout(retryTimer);clearTimeout(openTimer);stopVoice(true);try{peer&&peer.destroy()}catch(e){}peer=null;hostConn=null;G=null;S=null;P=new Map()}
 // --- UI entry / exit ---
 function enterRoomUI(){
 $('codeShow').textContent=code;setMode('online');show('online');
@@ -213,7 +215,7 @@ boardKey='';claimed='';lastLines=-1;
 if(G)onlineRender();
 }
 $('createBtn').onclick=()=>{
-if(!getName()||!needPeer())return;homeMsg('Creating room…');
+if(!getName()||!needPeer())return;if(peer)cleanupPeer();homeMsg('Creating room…');
 startHost(newCode(),null);
 };
 $('joinBtn').onclick=()=>joinCode($('codeIn').value.trim().toUpperCase());
@@ -222,12 +224,12 @@ $('codeIn').addEventListener('keydown',e=>{if(e.key==='Enter')$('joinBtn').click
 function joinCode(c){
 if(!getName()||!needPeer())return;
 if(!/^[A-Z0-9]{5}$/.test(c)){homeMsg('Enter the 5-character room code.');return}
-homeMsg('Joining '+c+'…');startGuest(c);
+if(peer)cleanupPeer();homeMsg('Joining '+c+'…');startGuest(c);
 }
 {const h=(location.hash||'').replace('#','').toUpperCase();if(/^[A-Z0-9]{5}$/.test(h))$('codeIn').value=h;
 const r=lsGet('bingo-room');if(r&&r.code){$('rejoinBtn').hidden=false;$('rejoinBtn').textContent='Rejoin room '+r.code+(r.host?' (as host)':'')}}
 $('rejoinBtn').onclick=()=>{
-const r=lsGet('bingo-room');if(!r||!getName()||!needPeer())return;
+const r=lsGet('bingo-room');if(!r||!getName()||!needPeer())return;if(peer)cleanupPeer();
 if(r.host){const snap=lsGet('bingo-host-'+r.code);if(snap){homeMsg('Restoring your room…');startHost(r.code,snap)}else homeMsg('That room can no longer be restored. Create a new game.')}
 else{homeMsg('Rejoining '+r.code+'…');startGuest(r.code,true)}
 };
@@ -342,29 +344,53 @@ document.querySelectorAll('#plist .chip').forEach(c=>{const pid=c.dataset.pid;co
 },200);
 function callName(pid){const p=G&&G.players.find(x=>x.pid===pid);return p&&p.name||'a friend'}
 function wireCall(call){
-calls[call.peer]=call;let got=false;const nm=callName(call.peer);
-if(localStream)$('chatNote').textContent='📞 Connecting to '+nm+'…';
-const giveUp=setTimeout(()=>{if(!got&&calls[call.peer]===call){$('chatNote').textContent='📞 Could not connect to '+nm+' yet — retrying…';try{call.close()}catch(e){}}},15000);
-try{call.peerConnection&&call.peerConnection.addEventListener('iceconnectionstatechange',()=>{const s=call.peerConnection.iceConnectionState;if(s==='failed'&&!got)$('chatNote').textContent='📞 Network blocked the call with '+nm+' — retrying…';if((s==='disconnected'||s==='failed')&&got)$('chatNote').textContent='📞 Call with '+nm+' dropped — reconnecting…'})}catch(e){}
+calls[call.peer]=call;call._ok=false;
+let dropT=null,giveUp=null,dead=false;
+const end=()=>{if(dead)return;dead=true;clearTimeout(giveUp);clearTimeout(dropT);if(calls[call.peer]===call)delete calls[call.peer];const a=document.getElementById('a_'+call.peer);if(a)a.remove();delete meters[call.peer];callStatus()};
+const kill=()=>{try{call.close()}catch(e){}end()};
+call._end=kill;
+const ok=()=>{if(dead)return;clearTimeout(dropT);if(!call._ok){call._ok=true;clearTimeout(giveUp)}callStatus()};
+giveUp=setTimeout(()=>{if(!call._ok)kill()},20000);
+const watchIce=pc=>{pc.addEventListener('iceconnectionstatechange',()=>{const s=pc.iceConnectionState;
+if(s==='connected'||s==='completed')ok();
+else if(s==='failed'||s==='closed')kill();
+else if(s==='disconnected'){clearTimeout(dropT);dropT=setTimeout(()=>{const t=pc.iceConnectionState;if(t!=='connected'&&t!=='completed')kill()},6000)}
+});const s=pc.iceConnectionState;if(s==='connected'||s==='completed')ok()};
+if(call.peerConnection)watchIce(call.peerConnection);else{let n=0;const iv=setInterval(()=>{if(call.peerConnection){clearInterval(iv);watchIce(call.peerConnection)}else if(++n>40||dead)clearInterval(iv)},250)}
 call.on('stream',s=>{
-got=true;clearTimeout(giveUp);$('chatNote').textContent=localStream?'📞 Talking with '+nm+'. Use headphones to avoid echo.':'🔊 '+nm+' is talking. Tap 📞 Call if you want to talk too.';
+ok();
 let a=document.getElementById('a_'+call.peer);if(!a){a=document.createElement('audio');a.id='a_'+call.peer;a.autoplay=true;a.setAttribute('playsinline','');$('audioBox').appendChild(a)}
-a.srcObject=s;a.play&&a.play().catch(()=>{$('chatNote').textContent='📞 Tap anywhere on the page to hear '+nm+'.';document.addEventListener('click',()=>a.play().catch(()=>{}),{once:true})});watch(call.peer,s);
+a.srcObject=s;if(a.play)a.play().catch(()=>{needTap=true;callStatus();document.addEventListener('click',()=>{needTap=false;document.querySelectorAll('#audioBox audio').forEach(x=>x.play().catch(()=>{}));callStatus()},{once:true})});watch(call.peer,s);
 });
-const end=()=>{clearTimeout(giveUp);if(calls[call.peer]===call)delete calls[call.peer];const a=document.getElementById('a_'+call.peer);if(a)a.remove();delete meters[call.peer]};
 call.on('close',end);call.on('error',end);
+callStatus();
 }
-function onIncomingCall(call){const old=calls[call.peer];if(old){delete calls[call.peer];try{old.close()}catch(e){}}call.answer(localStream||undefined);wireCall(call)}
-setInterval(()=>{if(localStream)try{syncVoice()}catch(e){}},5000);
+function nameOfPid(pid){const p=G&&G.players.find(x=>x.pid===pid);return p&&p.name||'a friend'}
+function callStatus(){
+if(!G||mode!=='online')return;const note=$('chatNote');
+if(needTap){note.textContent='👆 Tap anywhere on the page to hear the call.';return}
+const isOk=p=>calls[p.pid]&&calls[p.pid]._ok;
+if(localStream){
+const others=G.players.filter(p=>p.tok!==myTok&&p.online&&p.pid);
+const con=others.filter(isOk).map(p=>p.name), wait=others.filter(p=>!isOk(p)).map(p=>p.name);
+note.textContent=!others.length?'📞 You are on the call. Nobody else is in the room yet.':'📞 On call with '+(con.length?con.join(', '):'nobody yet')+(wait.length?' · connecting to '+wait.join(', ')+'…':'')+(con.length?' · Use headphones to avoid echo.':'');
+}else{
+const talk=G.players.filter(p=>p.tok!==myTok&&p.online&&G.voice.includes(p.tok));
+if(!talk.length){if(/^(🔊|📞|👆)/.test(note.textContent))note.textContent='Tap 📞 Call to talk. You hear anyone who is talking — no need to join.';return}
+const con=talk.filter(isOk).map(p=>p.name), wait=talk.filter(p=>!isOk(p)).map(p=>p.name);
+note.textContent='🔊 '+(con.length?con.join(', ')+' talking':'Connecting to the call')+(wait.length?' · connecting to '+wait.join(', ')+'…':'')+' · Tap 📞 Call to talk too.';
+}
+}
+function onIncomingCall(call){const old=calls[call.peer];if(old){delete calls[call.peer];try{old._end?old._end():old.close()}catch(e){}}call.answer(localStream||undefined);wireCall(call)}
+setInterval(()=>{try{syncVoice()}catch(e){}},4000);
 async function startVoice(){
 if(localStream)return;if(!micOK())return;
 try{localStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}})}catch(e){$('chatNote').textContent='Microphone blocked. Allow the microphone for this page in your browser settings.';return}
-for(const k in calls){try{calls[k].close()}catch(e){}}calls={};$('audioBox').textContent='';meters={};
+for(const k in calls){try{calls[k]._end?calls[k]._end():calls[k].close()}catch(e){}}calls={};$('audioBox').textContent='';meters={};
 muted=false;watch('me',localStream);
 const c=audioCtx();if(c&&c.state==='suspended')c.resume();
 $('voiceBtn').textContent='📴 End call';$('voiceBtn').classList.add('on');$('muteBtn').hidden=false;$('muteBtn').textContent='🎙️ Mute';
-$('chatNote').textContent='You are on the call. Use headphones to avoid echo. Everyone in the room can hear you.';
-send({t:'voice',on:true});
+send({t:'voice',on:true});callStatus();
 }
 function stopVoice(silent){
 if(!localStream)return;
@@ -374,14 +400,17 @@ $('voiceBtn').textContent='📞 Call';$('voiceBtn').classList.remove('on');$('mu
 if(!silent){$('chatNote').textContent='You ended the call.';send({t:'voice',on:false})}
 }
 function syncVoice(){
-if(!G||!localStream||!peer)return;
-const myIdx=G.voice.indexOf(myTok);if(myIdx<0)return;
-G.players.forEach(p=>{
+if(!G||!peer||mode!=='online')return;
+for(const pid in calls){const p=G.players.find(x=>x.pid===pid);const keep=p&&p.online&&(localStream||G.voice.includes(p.tok));if(!keep){const c=calls[pid];try{c._end?c._end():c.close()}catch(e){}delete calls[pid]}}
+if(localStream){
+const myIdx=G.voice.indexOf(myTok);
+if(myIdx>=0)G.players.forEach(p=>{
 if(p.tok===myTok||!p.pid||!p.online||calls[p.pid])return;
 const j=G.voice.indexOf(p.tok);
-if(j<0||j<myIdx){try{wireCall(peer.call(p.pid,localStream))}catch(e){}}
+if(j<0||j<myIdx){try{const c=peer.call(p.pid,localStream);if(c)wireCall(c)}catch(e){}}
 });
-for(const pid in calls){const p=G.players.find(x=>x.pid===pid);if(!p||!p.online){try{calls[pid].close()}catch(e){}}}
+}
+callStatus();
 }
 $('voiceBtn').onclick=()=>localStream?stopVoice():startVoice();
 $('muteBtn').onclick=()=>{if(!localStream)return;muted=!muted;localStream.getAudioTracks().forEach(t=>t.enabled=!muted);$('muteBtn').textContent=muted?'🔇 Unmute':'🎙️ Mute'};
