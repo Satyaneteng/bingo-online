@@ -107,3 +107,5 @@ canvas#confetti{position:fixed;inset:0;width:100%;height:100%;pointer-events:non
 .cell.marked{animation:markPop .25s ease}
 @keyframes markPop{0%{transform:scale(.8)}60%{transform:scale(1.08)}100%{transform:none}}
 button.act:active,button.small:active{transform:scale(.97)}
+/* slightly smaller board on phones */
+@media (max-width:600px){#game .letters,#game .board{width:88%;margin-left:auto;margin-right:auto}}
