@@ -92,7 +92,7 @@
       var on = vb.classList.contains('on');
       fc.textContent = on ? '\uD83D\uDCF4 End call' : '\uD83D\uDCDE Call';
       fc.classList.toggle('on', on);
-      fc.classList.toggle('ring', !on && !!note && /is talking/.test(note.textContent));
+      fc.classList.toggle('ring', !on && !!note && /^\uD83D\uDD0A/.test(note.textContent));
       fm.hidden = mb.hidden; fm.textContent = mb.textContent;
     };
     var obs = new MutationObserver(syncFab), o = { attributes: true, childList: true, subtree: true, characterData: true };
