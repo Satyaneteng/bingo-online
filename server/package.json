@@ -1,0 +1,13 @@
+{
+  "name": "bingo-online-server",
+  "version": "1.0.0",
+  "description": "Optional Node.js backend for Bingo Online: serves the game and runs its own PeerJS matchmaking server.",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=18" },
+  "dependencies": {
+    "express": "^4.19.2",
+    "peer": "^1.0.2"
+  },
+  "license": "MIT"
+}
