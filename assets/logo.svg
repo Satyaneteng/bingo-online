@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 85" role="img" aria-label="Bingo">
+<defs>
+<radialGradient id="g1" cx="32%" cy="28%" r="80%"><stop offset="0" stop-color="#ffb199"/><stop offset=".5" stop-color="#e4572e"/><stop offset="1" stop-color="#a8340f"/></radialGradient>
+<radialGradient id="g2" cx="32%" cy="28%" r="80%"><stop offset="0" stop-color="#ffe49a"/><stop offset=".5" stop-color="#f3a712"/><stop offset="1" stop-color="#b57400"/></radialGradient>
+<radialGradient id="g3" cx="32%" cy="28%" r="80%"><stop offset="0" stop-color="#8fe0b3"/><stop offset=".5" stop-color="#1a9e5c"/><stop offset="1" stop-color="#0d6238"/></radialGradient>
+<radialGradient id="g4" cx="32%" cy="28%" r="80%"><stop offset="0" stop-color="#a9c6ff"/><stop offset=".5" stop-color="#2f6fde"/><stop offset="1" stop-color="#16408f"/></radialGradient>
+<radialGradient id="g5" cx="32%" cy="28%" r="80%"><stop offset="0" stop-color="#d9b3ff"/><stop offset=".5" stop-color="#8e44d6"/><stop offset="1" stop-color="#53228a"/></radialGradient>
+</defs>
+<g font-family="Verdana,Arial,sans-serif" font-weight="900" font-size="34" text-anchor="middle" fill="#fff">
+<g transform="translate(40,44)"><circle r="33" fill="url(#g1)"/><ellipse cx="-12" cy="-20" rx="12" ry="6" fill="#fff" opacity=".45" transform="rotate(-30 -12 -20)"/><circle r="22" fill="#fff" opacity=".95"/><text y="12" fill="#e4572e">B</text></g>
+<g transform="translate(105,44)"><circle r="33" fill="url(#g2)"/><ellipse cx="-12" cy="-20" rx="12" ry="6" fill="#fff" opacity=".45" transform="rotate(-30 -12 -20)"/><circle r="22" fill="#fff" opacity=".95"/><text y="12" fill="#c98400">I</text></g>
+<g transform="translate(170,44)"><circle r="33" fill="url(#g3)"/><ellipse cx="-12" cy="-20" rx="12" ry="6" fill="#fff" opacity=".45" transform="rotate(-30 -12 -20)"/><circle r="22" fill="#fff" opacity=".95"/><text y="12" fill="#1a9e5c">N</text></g>
+<g transform="translate(235,44)"><circle r="33" fill="url(#g4)"/><ellipse cx="-12" cy="-20" rx="12" ry="6" fill="#fff" opacity=".45" transform="rotate(-30 -12 -20)"/><circle r="22" fill="#fff" opacity=".95"/><text y="12" fill="#2f6fde">G</text></g>
+<g transform="translate(300,44)"><circle r="33" fill="url(#g5)"/><ellipse cx="-12" cy="-20" rx="12" ry="6" fill="#fff" opacity=".45" transform="rotate(-30 -12 -20)"/><circle r="22" fill="#fff" opacity=".95"/><text y="12" fill="#8e44d6">O</text></g>
+</g>
+</svg>
