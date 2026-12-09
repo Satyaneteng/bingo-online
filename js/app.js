@@ -1,0 +1,381 @@
+const $=id=>document.getElementById(id);
+const sizeBarEl=$('sizeBar');
+const WORD="BINGO", NEED=5, CODE_CHARS="ABCDEFGHJKMNPQRSTUVWXYZ23456789", PEER_PREFIX='satya-bingo-';
+for(let n=5;n<=10;n++){const o=document.createElement('option');o.value=n;o.textContent=n+' × '+n+' (1–'+n*n+')';$('size').appendChild(o)}
+function lsGet(k){try{return JSON.parse(localStorage.getItem(k)||'null')}catch(e){return null}}
+function lsSet(k,v){try{v==null?localStorage.removeItem(k):localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
+function rid(n){const a=new Uint8Array(n||8);try{crypto.getRandomValues(a)}catch(e){for(let i=0;i<a.length;i++)a[i]=Math.random()*256}return [...a].map(x=>x.toString(36).padStart(2,'0')).join('').slice(0,(n||8)*2)}
+const myTok=(()=>{let t=lsGet('bingo-token');if(!t){t=rid(8);lsSet('bingo-token',t)}return t})();
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+// ---------- board logic (shared by solo + online) ----------
+let N=5, LINES=[], nums=[], marked=new Set(), done=[], won=false, mode='', player='';
+function buildLines(){
+LINES=[];
+for(let r=0;r<N;r++)LINES.push({name:'Row '+(r+1),cells:[...Array(N)].map((_,c)=>r*N+c)});
+for(let c=0;c<N;c++)LINES.push({name:'Column '+(c+1),cells:[...Array(N)].map((_,r)=>r*N+c)});
+LINES.push({name:'Diagonal ↘',cells:[...Array(N)].map((_,i)=>i*N+i)});
+LINES.push({name:'Diagonal ↙',cells:[...Array(N)].map((_,i)=>i*N+(N-1-i))});
+}
+function applySize(n){N=n;buildLines();$('board').style.setProperty('--n',N);$('board').classList.toggle('big',N>=8);$('title').textContent='Bingo 1–'+(N*N);$('size').value=String(N)}
+function hash(str){let h=0x811c9dc5;for(const ch of str){h^=ch.codePointAt(0);h=Math.imul(h,0x01000193)}h^=h>>>16;h=Math.imul(h,0x85ebca6b);h^=h>>>13;h=Math.imul(h,0xc2b2ae35);h^=h>>>16;return h>>>0}
+function rng(seed){return function(){seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function freshBoard(){
+let salt=Date.now()+'|'+Math.random();
+try{const r=new Uint32Array(2);crypto.getRandomValues(r);salt+='|'+r[0]+'|'+r[1]}catch(e){}
+const rand=rng(hash(player.toLowerCase()+'|'+salt)), a=[...Array(N*N)].map((_,i)=>i+1), prev=nums.join(',');
+do{for(let i=a.length-1;i>0;i--){const j=Math.floor(rand()*(i+1));[a[i],a[j]]=[a[j],a[i]]}}while(a.join(',')===prev);
+return a;
+}
+function evaluate(){done=LINES.filter(l=>l.cells.every(i=>marked.has(i)));won=done.length>=NEED}
+function drawBoard(lastIdx,canTap,onTap){
+const L=$('letters');L.textContent='';
+[...WORD].forEach((ch,i)=>{const d=document.createElement('div');d.className='letter'+(i<Math.min(done.length,NEED)?' done':'');d.textContent=ch;L.appendChild(d)});
+const inLine=new Set(done.flatMap(l=>l.cells)), B=$('board');B.textContent='';
+nums.forEach((n,i)=>{
+const b=document.createElement('button');b.type='button';
+b.className='cell'+(marked.has(i)?' marked':'')+(inLine.has(i)?' inline':'')+(i===lastIdx?' called':'');
+b.textContent=n;b.disabled=!canTap(i);b.setAttribute('aria-label',n+(marked.has(i)?' crossed':''));
+b.onclick=()=>onTap(i);B.appendChild(b);
+});
+}
+function show(view){$('home').hidden=view!=='home';$('room').hidden=view!=='online';$('game').hidden=view==='home';$('chatCard').hidden=view!=='online'}
+function setMode(m){
+mode=m;const solo=m==='solo';
+$('soloTop').hidden=!solo;$('soloBtns').hidden=!solo;$('rulesSolo').hidden=!solo;
+$('onlineBtns').hidden=solo;$('callsCard').hidden=solo;$('turnBar').hidden=solo;
+}
+function getName(){const n=$('pname').value.trim();if(!n){$('pname').focus();$('homeMsg').textContent='Please enter your name first.';return ''}player=n;lsSet('bingo-player',{player});return n}
+{const s=lsGet('bingo-player');if(s&&s.player)$('pname').value=s.player}
+// ---------- SOLO ----------
+let undoStack=[], gameNo=1;
+function soloNew(){
+nums=freshBoard();marked=new Set();undoStack=[];evaluate();$('gno').textContent=gameNo;soloRender();
+$('status').innerHTML=N+'×'+N+' board #'+gameNo+' for <b>'+esc(player)+'</b> — start crossing numbers!';
+}
+function soloRender(last){
+drawBoard(last,()=>!won,soloToggle);
+$('win').hidden=!won;$('win').textContent='🎉 BINGO! You won! 🎉';
+$('call').disabled=won||marked.size===N*N;$('undo').disabled=!undoStack.length;
+}
+function soloToggle(i,fromUndo){
+if(won&&!fromUndo)return;const before=done.length;
+marked.has(i)?marked.delete(i):marked.add(i);if(!fromUndo)undoStack.push(i);
+evaluate();soloRender(i);
+if(fromUndo)$('status').innerHTML='Undone: <b>'+nums[i]+'</b> · Lines: '+done.length+'/5';
+else if(won)$('status').innerHTML='<b>BINGO!</b> Lines: '+done.map(l=>l.name).join(', ')+'.';
+else if(done.length>before)$('status').innerHTML='Line complete: <b>'+done.filter(l=>l.cells.includes(i)).map(l=>l.name).join(' + ')+'</b> — '+done.length+'/5';
+else $('status').innerHTML=(marked.has(i)?'Crossed <b>':'Un-crossed <b>')+nums[i]+'</b> · Lines: '+done.length+'/5';
+}
+$('undo').onclick=()=>{if(undoStack.length)soloToggle(undoStack.pop(),true)};
+$('call').onclick=()=>{const left=nums.map((_,i)=>i).filter(i=>!marked.has(i));if(left.length&&!won)soloToggle(left[Math.floor(Math.random()*left.length)])};
+$('shuffle').onclick=()=>{gameNo++;soloNew()};
+$('soloBtn').onclick=()=>{if(!getName())return;$('pshow').textContent=player;gameNo=1;setMode('solo');show('solo');$('soloTop').after(sizeBarEl);sizeBarEl.hidden=false;applySize(5);soloNew()};
+$('homeBtn').onclick=()=>{show('home');$('title').textContent='Bingo 1–25'};
+$('size').onchange=()=>{
+if(mode==='solo'){applySize(+$('size').value);gameNo++;soloNew()}
+else if(mode==='online'&&isHost&&G&&G.status!=='playing'){applySize(+$('size').value);S.size=N;hostBroadcast()}
+};
+// ---------- ONLINE (peer-to-peer; the host's page is the game server) ----------
+const PEER_OPTS=window.PEER_OPTS||{debug:0,config:{iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:global.stun.twilio.com:3478'},{urls:['turn:openrelay.metered.ca:80','turn:openrelay.metered.ca:443','turn:openrelay.metered.ca:443?transport=tcp','turns:openrelay.metered.ca:443?transport=tcp'],username:'openrelayproject',credential:'openrelayproject'}],iceCandidatePoolSize:4}};
+let hostAway=false, lastPong=0, pingTimer=null, resuming=false, roomClosed=false;
+let peer=null, isHost=false, code='', hostConn=null, G=null, S=null, P=new Map(), boardKey='', claimed='', lastLines=-1, myPid='', leaving=false, retryTimer=null, openTimer=null;
+function newCode(){let s='';const r=new Uint32Array(5);try{crypto.getRandomValues(r)}catch(e){for(let i=0;i<5;i++)r[i]=Math.random()*1e9}for(let i=0;i<5;i++)s+=CODE_CHARS[r[i]%CODE_CHARS.length];return s}
+function homeMsg(t){$('homeMsg').textContent=t}
+function roomMsg(t){$('roomMsg').textContent=t}
+function needPeer(){if(typeof Peer==='undefined'){homeMsg('Online play could not load. Check your internet connection and refresh. Solo play still works.');return false}return true}
+function nameOf(tok){const p=G&&G.players.find(x=>x.tok===tok);return p&&p.name?p.name:'A player'}
+function currentTurn(){return G&&G.order&&G.order.length?G.order[G.turn%G.order.length]:null}
+function send(msg){if(isHost)hostHandle(myTok,msg);else if(hostConn&&hostConn.open)hostConn.send(msg)}
+// --- host side ---
+function startHost(c,restore){
+isHost=true;code=c;leaving=false;roomClosed=false;hostAway=false;
+peer=new Peer(PEER_PREFIX+c,PEER_OPTS);
+clearTimeout(openTimer);openTimer=setTimeout(()=>{if(!peer||!peer.open)homeMsg('Cannot reach the matchmaking server. Check your internet and try again.')},12000);
+peer.on('open',id=>{
+clearTimeout(openTimer);myPid=id;
+if(restore){S=restore.S;P=new Map();restore.players.forEach(p=>P.set(p.tok,Object.assign({conn:null,pid:'',online:false},p)));S.voice=[]}
+else{S={size:N,status:'lobby',order:[],turn:0,calls:[],last:null,winners:null,round:0,voice:[]};P=new Map()}
+const me=P.get(myTok)||{tok:myTok,name:player,joined:Date.now(),lines:0};
+me.name=player;me.pid=myPid;me.online=true;me.conn=null;me.left=false;P.set(myTok,me);
+lsSet('bingo-room',{code,host:true,ts:Date.now()});
+enterRoomUI();hostBroadcast();
+});
+peer.on('connection',conn=>{
+conn.on('data',m=>{
+if(conn._tok){const q=P.get(conn._tok);if(q)q.seen=Date.now()}
+if(m&&m.t==='ping'){try{conn.send({t:'pong'})}catch(e){}return}
+if(m&&m.t==='join'&&m.tok){
+let p=P.get(m.tok);
+if(!p){p={tok:m.tok,name:String(m.name||'Player').slice(0,20),joined:Date.now(),lines:0};P.set(m.tok,p)}
+else p.name=String(m.name||p.name).slice(0,20);
+p.conn=conn;p.pid=m.pid||conn.peer;p.online=true;p.left=false;conn._tok=m.tok;p.seen=Date.now();
+sysMsg(p.name+' joined');hostBroadcast();
+}else if(conn._tok)hostHandle(conn._tok,m);
+});
+const gone=()=>dropConn(conn);
+conn.on('close',gone);conn.on('error',gone);
+});
+peer.on('error',e=>{
+if(e.type==='unavailable-id'){
+if(restore){homeMsg('Reconnecting your room…');setTimeout(()=>{peer.destroy();startHost(c,restore)},3000);return}
+peer.destroy();startHost(newCode(),null)}
+else if(e.type==='network'||e.type==='server-error'||e.type==='socket-error')homeMsg('Cannot reach the matchmaking server. Check your internet.');
+});
+peer.on('disconnected',()=>{if(!leaving)try{peer.reconnect()}catch(e){}});
+peer.on('call',onIncomingCall);
+}
+function dropConn(conn){const p=conn._tok&&P.get(conn._tok);if(p&&p.conn===conn){p.online=false;p.conn=null;S.voice=S.voice.filter(t=>t!==p.tok);if(S.status==='playing'&&S.order[S.turn%S.order.length]===p.tok)advanceTurn();hostBroadcast()}}
+setInterval(()=>{if(!isHost||!S)return;P.forEach(p=>{if(p.tok!==myTok&&p.online&&p.conn&&Date.now()-(p.seen||0)>16000){const c=p.conn;try{c.close()}catch(e){}dropConn(c)}})},5000);
+function viewState(){return{code,size:S.size,status:S.status,order:S.order,turn:S.turn,calls:S.calls,last:S.last,winners:S.winners,round:S.round,voice:S.voice,host:myTok,
+players:[...P.values()].filter(p=>!p.left).sort((a,b)=>a.joined-b.joined).map(p=>({tok:p.tok,name:p.name,lines:p.lines||0,pid:p.pid,online:!!p.online,joined:p.joined}))}}
+function persistHost(){lsSet('bingo-host-'+code,{S:{size:S.size,status:S.status,order:S.order,turn:S.turn,calls:S.calls,last:S.last,winners:S.winners,round:S.round},players:[...P.values()].map(p=>({tok:p.tok,name:p.name,lines:p.lines||0,joined:p.joined,left:!!p.left}))})}
+function hostBroadcast(){const st=viewState();persistHost();P.forEach(p=>{if(p.conn&&p.conn.open)try{p.conn.send({t:'state',s:st})}catch(e){}});applyState(st)}
+function advanceTurn(){
+const n=S.order.length;if(!n)return;S.turn++;
+for(let i=0;i<n;i++){const p=P.get(S.order[S.turn%n]);if(p&&p.online&&!p.left)return;S.turn++}
+}
+function hostHandle(tok,m){
+if(!m||!S)return;const p=P.get(tok);if(!p)return;
+if(m.t==='call'){
+const n=+m.n;if(S.status!=='playing'||S.order[S.turn%S.order.length]!==tok||!(n>=1&&n<=S.size*S.size)||S.calls.includes(n))return;
+S.calls.push(n);S.last={n,by:tok};advanceTurn();hostBroadcast();
+}else if(m.t==='lines'){p.lines=Math.max(0,Math.min(99,+m.n||0));hostBroadcast()}
+else if(m.t==='bingo'){
+const cc=+m.cc;if(cc!==S.calls.length||!S.order.includes(tok))return;
+if(S.status==='playing'||(S.status==='done'&&S.winners&&Object.values(S.winners).includes(cc))){S.status='done';S.winners=Object.assign({},S.winners||{});S.winners[tok]=cc;hostBroadcast()}
+}else if(m.t==='chat'){relay({t:'chat',from:tok,name:p.name,text:String(m.text||'').slice(0,200)},null)}
+else if(m.t==='vm'){if(m.data&&m.data.byteLength<400000)relay({t:'vm',from:tok,name:p.name,data:m.data,mime:m.mime,dur:m.dur},tok)}
+else if(m.t==='voice'){S.voice=S.voice.filter(t=>t!==tok);if(m.on)S.voice.push(tok);hostBroadcast()}
+else if(m.t==='leave'){p.left=true;p.online=false;p.conn=null;S.voice=S.voice.filter(t=>t!==tok);if(S.status==='playing'&&S.order[S.turn%S.order.length]===tok)advanceTurn();hostBroadcast()}
+}
+function relay(msg,exceptTok){P.forEach(p=>{if(p.tok!==exceptTok&&p.tok!==myTok&&p.conn&&p.conn.open)try{p.conn.send(msg)}catch(e){}});if(exceptTok!==myTok)onChatMsg(msg)}
+function startRound(){
+if(!isHost)return;
+const live=[...P.values()].filter(p=>p.online&&!p.left).sort((a,b)=>a.joined-b.joined);if(live.length<2)return;
+P.forEach(p=>p.lines=0);
+S.order=live.map(p=>p.tok);S.turn=Math.floor(Math.random()*S.order.length);S.calls=[];S.winners=null;S.last=null;S.status='playing';S.round++;S.size=N;hostBroadcast();
+}
+// --- guest side ---
+function startGuest(c,resume){
+isHost=false;code=c;leaving=false;roomClosed=false;hostAway=false;resuming=!!resume;if(resume)enterWaitingUI(c);
+peer=new Peer(undefined,PEER_OPTS);
+clearTimeout(openTimer);openTimer=setTimeout(()=>{if(!peer||!peer.open)homeMsg('Cannot reach the matchmaking server. Check your internet and try again.')},12000);
+peer.on('open',id=>{myPid=id;connectHost(true)});
+peer.on('call',onIncomingCall);
+peer.on('disconnected',()=>{if(!leaving)try{peer.reconnect()}catch(e){}});
+peer.on('error',e=>{
+if(e.type==='peer-unavailable'){
+if(!G&&!resuming){homeMsg('No game found with code '+c+'. Check the code, and make sure the host still has the game page open.');cleanupPeer()}
+else markHostAway();
+}else if(e.type==='network'||e.type==='server-error'||e.type==='socket-error')homeMsg('Cannot reach the matchmaking server. Check your internet.');
+});
+}
+function connectHost(first){
+if(leaving||!peer||peer.destroyed)return;
+const conn=peer.connect(PEER_PREFIX+code,{reliable:true});hostConn=conn;
+conn.on('open',()=>{clearTimeout(retryTimer);lastPong=Date.now();clearInterval(pingTimer);pingTimer=setInterval(pingHost,4000);conn.send({t:'join',tok:myTok,name:player,pid:myPid});lsSet('bingo-room',{code,host:false,ts:Date.now()})});
+conn.on('data',m=>{
+lastPong=Date.now();
+if(m.t==='state'){const firstState=!G;if(m.s.status==='closed'){roomClosed=true;lsSet('bingo-room',null)}else if(hostAway){hostAway=false;sysMsg('Host is back — game resumed')}applyState(m.s);if(firstState&&m.s.status!=='closed')enterRoomUI()}
+else if(m.t==='chat'||m.t==='vm')onChatMsg(m);
+});
+const lost=()=>{if(leaving||roomClosed||conn!==hostConn)return;if(G||resuming)markHostAway();else if(!first)scheduleRetry()};
+conn.on('close',lost);conn.on('error',lost);
+}
+function pingHost(){if(leaving||isHost||roomClosed||hostAway)return;if(hostConn&&hostConn.open){try{hostConn.send({t:'ping'})}catch(e){}if(Date.now()-lastPong>14000){try{hostConn.close()}catch(e){}markHostAway()}}}
+function markHostAway(){
+if(leaving||isHost||roomClosed)return;
+if(G){if(!hostAway){hostAway=true;sysMsg('Host is away — waiting for the host to come back…')}onlineRender()}
+else{hostAway=true;roomMsg('⏳ Looking for the host… you will join automatically when the host is back.')}
+scheduleRetry();
+}
+function enterWaitingUI(c){
+$('codeShow').textContent=c;setMode('online');show('online');$('game').hidden=true;$('plist').textContent='';$('lobbyCtl').hidden=true;
+$('msgs').textContent='';sysMsg('Looking for the host…');
+roomMsg('⏳ Looking for the host… you will join automatically when the host is back.');
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&hostAway&&!isHost&&!leaving&&!roomClosed&&peer&&!peer.destroyed){clearTimeout(retryTimer);connectHost(false)}});
+function scheduleRetry(){clearTimeout(retryTimer);retryTimer=setTimeout(()=>{if(!leaving&&peer&&!peer.destroyed&&!(hostConn&&hostConn.open))connectHost(false)},3000)}
+function cleanupPeer(){leaving=true;hostAway=false;resuming=false;clearInterval(pingTimer);clearTimeout(retryTimer);clearTimeout(openTimer);stopVoice(true);try{peer&&peer.destroy()}catch(e){}peer=null;hostConn=null;G=null;S=null;P=new Map()}
+// --- UI entry / exit ---
+function enterRoomUI(){
+$('codeShow').textContent=code;setMode('online');show('online');
+$('msgs').textContent='';sysMsg('Welcome '+player+'! Say hi to your friends.');
+boardKey='';claimed='';lastLines=-1;
+if(G)onlineRender();
+}
+$('createBtn').onclick=()=>{
+if(!getName()||!needPeer())return;homeMsg('Creating room…');
+startHost(newCode(),null);
+};
+$('joinBtn').onclick=()=>joinCode($('codeIn').value.trim().toUpperCase());
+$('codeIn').addEventListener('input',e=>{e.target.value=e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,'')});
+$('codeIn').addEventListener('keydown',e=>{if(e.key==='Enter')$('joinBtn').click()});
+function joinCode(c){
+if(!getName()||!needPeer())return;
+if(!/^[A-Z0-9]{5}$/.test(c)){homeMsg('Enter the 5-character room code.');return}
+homeMsg('Joining '+c+'…');startGuest(c);
+}
+{const h=(location.hash||'').replace('#','').toUpperCase();if(/^[A-Z0-9]{5}$/.test(h))$('codeIn').value=h;
+const r=lsGet('bingo-room');if(r&&r.code){$('rejoinBtn').hidden=false;$('rejoinBtn').textContent='Rejoin room '+r.code+(r.host?' (as host)':'')}}
+$('rejoinBtn').onclick=()=>{
+const r=lsGet('bingo-room');if(!r||!getName()||!needPeer())return;
+if(r.host){const snap=lsGet('bingo-host-'+r.code);if(snap){homeMsg('Restoring your room…');startHost(r.code,snap)}else homeMsg('That room can no longer be restored. Create a new game.')}
+else{homeMsg('Rejoining '+r.code+'…');startGuest(r.code,true)}
+};
+$('leaveBtn').onclick=()=>{
+try{if(isHost){P.forEach(p=>{if(p.conn&&p.conn.open)try{p.conn.send({t:'state',s:Object.assign(viewState(),{status:'closed'})})}catch(e){}})}else send({t:'leave'})}catch(e){}
+const old=code;cleanupPeer();lsSet('bingo-room',null);if(isHost)lsSet('bingo-host-'+old,null);$('rejoinBtn').hidden=true;mode='';
+show('home');$('title').textContent='Bingo 1–25';homeMsg('You left the room.');
+};
+$('copyCode').onclick=async()=>{
+const link=location.href.split('#')[0]+'#'+code;
+const msg='Join my Bingo game! Open '+link+' and enter room code '+code;
+try{await navigator.clipboard.writeText(msg);$('copyCode').textContent='Copied!'}catch(e){$('copyCode').textContent='Code: '+code}
+setTimeout(()=>{$('copyCode').textContent='Copy invite'},2000);
+};
+// --- render online state ---
+function applyState(st){
+if(st.status==='closed'){roomMsg('The host closed this room.');$('turnBar').hidden=false;$('turnBar').textContent='Room closed';return}
+G=st;if(mode==='online')onlineRender();
+}
+function onlineRender(){
+if(!G)return;
+const st0=G;
+const inGame=G.order.includes(myTok), calls=G.calls, winners=G.winners||{}, amHost=G.host===myTok, away=hostAway&&!isHost;
+// players
+const PL=$('plist');PL.textContent='';
+G.players.forEach(p=>{
+const c=document.createElement('span');c.dataset.pid=p.pid||'';
+c.className='chip'+(G.status==='playing'&&currentTurn()===p.tok?' turn':'')+(winners[p.tok]!=null?' winner':'')+((p.online&&!(away&&p.tok===G.host))?'':' off');
+const nm=document.createElement('b');nm.textContent=(G.voice.includes(p.tok)?'🎙️ ':'')+(p.name||'Player');c.appendChild(nm);
+const sm=document.createElement('small');
+sm.textContent=[p.tok===myTok?'you':'',p.tok===G.host?'host':'',(p.online&&!(away&&p.tok===G.host))?'':'offline',G.status!=='lobby'&&G.order.includes(p.tok)?(Math.min(p.lines,5)+'/5'):'',winners[p.tok]!=null?'🏆':''].filter(Boolean).join(' · ');
+c.appendChild(sm);PL.appendChild(c);
+});
+// lobby
+const lob=$('lobbyCtl');$('game').prepend(sizeBarEl);lob.textContent='';lob.hidden=true;
+sizeBarEl.hidden=!(amHost&&G.status!=='playing');
+if(G.size!==N)applySize(G.size||5);
+if(G.status==='lobby'){
+$('game').hidden=true;lob.hidden=false;
+if(amHost){
+lob.appendChild(sizeBarEl);sizeBarEl.hidden=false;
+const live=G.players.filter(p=>p.online).length;
+const b=document.createElement('button');b.className='act primary';b.type='button';b.textContent=live<2?'Waiting for friends to join…':'Start game ('+live+' players)';
+b.disabled=live<2;b.onclick=startRound;lob.appendChild(b);
+roomMsg('Share the code '+code+' with friends. Start when everyone has joined.');
+}else roomMsg(away?'⏳ Host is away — waiting for the host to come back…':'Waiting for the host to start the game…');
+syncVoice();return;
+}
+$('game').hidden=false;
+const key=code+'|'+G.round+'|'+N;
+if(boardKey!==key){
+const saved=lsGet('bingo-board-'+code);
+if(saved&&saved.key===key&&Array.isArray(saved.nums)&&saved.nums.length===N*N)nums=saved.nums;
+else{nums=freshBoard();lsSet('bingo-board-'+code,{key,nums})}
+boardKey=key;lastLines=-1;
+}
+marked=new Set(nums.map((n,i)=>calls.includes(n)?i:-1).filter(i=>i>=0));evaluate();
+const lastIdx=G.last?nums.indexOf(G.last.n):-1, myTurn=G.status==='playing'&&currentTurn()===myTok&&inGame&&!away;
+drawBoard(lastIdx,i=>myTurn&&!marked.has(i),i=>send({t:'call',n:nums[i]}));
+$('board').classList.toggle('wait',!myTurn);
+if(inGame&&done.length!==lastLines){lastLines=done.length;send({t:'lines',n:done.length});if(G!==st0)return}
+const ckey=G.round+'|'+calls.length;
+if(inGame&&won&&winners[myTok]==null&&claimed!==ckey&&(G.status==='playing'||Object.values(winners).includes(calls.length))){claimed=ckey;send({t:'bingo',cc:calls.length});if(G!==st0)return}
+const tb=$('turnBar');tb.hidden=false;tb.classList.toggle('mine',myTurn);
+if(G.status==='done'){
+const ws=Object.keys(winners).map(nameOf);
+tb.textContent='🏆 '+ws.join(' & ')+(ws.length>1?' win!':' wins!');
+$('win').hidden=false;$('win').textContent=winners[myTok]!=null?'🎉 BINGO! You won! 🎉':ws.join(' & ')+' got BINGO first!';
+}else{
+$('win').hidden=true;
+tb.textContent=away?'⏳ Host is away — waiting for the host to come back…':!inGame?'Game in progress — you\'ll join next round':myTurn?'Your turn — tap a number to call it':'Waiting for '+nameOf(currentTurn())+' to call…';
+}
+$('status').innerHTML=G.last?esc(nameOf(G.last.by))+' called <b>'+esc(G.last.n)+'</b> · Your lines: '+Math.min(done.length,5)+'/5':'Round '+G.round+' started — '+esc(nameOf(currentTurn()))+' calls first.';
+const C=$('calls');C.textContent='';calls.forEach(n=>{const s=document.createElement('span');s.textContent=n;C.appendChild(s)});$('callCount').textContent=calls.length;
+$('skipBtn').hidden=!(amHost&&G.status==='playing');
+$('roundBtn').hidden=!(amHost&&G.status==='done');
+roomMsg(away?'Your game is saved — it continues when the host returns.':amHost&&G.status==='done'?'Pick a board size if you like, then start a new round.':'');
+syncVoice();
+}
+$('skipBtn').onclick=()=>{if(isHost&&S.status==='playing'){advanceTurn();hostBroadcast()}};
+$('roundBtn').onclick=startRound;
+// ---------- chat ----------
+function addMsg(cls,nodes){const d=document.createElement('div');d.className='msg '+cls;nodes.forEach(n=>d.appendChild(n));const M=$('msgs');M.appendChild(d);while(M.children.length>120)M.removeChild(M.firstChild);M.scrollTop=M.scrollHeight;return d}
+function el(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e}
+function sysMsg(t){addMsg('sys',[document.createTextNode(t)])}
+function onChatMsg(m){
+const me=m.from===myTok, who=me?'You':(m.name||'Player');
+if(m.t==='chat')addMsg(me?'me':'',[el('b',who),document.createTextNode(m.text)]);
+else if(m.t==='vm'){
+const a=document.createElement('audio');a.controls=true;a.preload='metadata';
+try{a.src=URL.createObjectURL(new Blob([m.data],{type:m.mime||'audio/webm'}))}catch(e){}
+addMsg(me?'me':'',[el('b',who+' · 🎤 '+(m.dur?Math.round(m.dur)+'s':'')),a]);
+if(!me&&document.hidden===false){try{a.play().catch(()=>{})}catch(e){}}
+}
+}
+function sendChat(){const v=$('chatIn').value.trim();if(!v)return;if(!isHost&&hostAway){$('chatNote').textContent='Chat will work again when the host returns.';return}send({t:'chat',text:v});$('chatIn').value=''}
+$('sendBtn').onclick=sendChat;$('chatIn').addEventListener('keydown',e=>{if(e.key==='Enter')sendChat()});
+function micOK(){if(!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)){$('chatNote').textContent='Calling needs a secure (https) page and a browser that supports the microphone. Open the game from its https link.';return false}return true}
+// ---------- live voice call (group, peer-to-peer audio) ----------
+let localStream=null, calls={}, muted=false, actx=null, meters={};
+function audioCtx(){if(!actx){try{actx=new (window.AudioContext||window.webkitAudioContext)()}catch(e){}}return actx}
+function watch(key,stream){
+const ctx=audioCtx();if(!ctx||meters[key])return;
+try{const src=ctx.createMediaStreamSource(stream),an=ctx.createAnalyser();an.fftSize=256;src.connect(an);meters[key]={an,buf:new Uint8Array(an.frequencyBinCount)}}catch(e){}
+}
+setInterval(()=>{
+const speakers=new Set();
+for(const k in meters){const m=meters[k];m.an.getByteTimeDomainData(m.buf);let mx=0;for(const v of m.buf)mx=Math.max(mx,Math.abs(v-128));if(mx>14)speakers.add(k)}
+document.querySelectorAll('#plist .chip').forEach(c=>{const pid=c.dataset.pid;const mine=pid&&pid===myPid&&!muted;c.classList.toggle('speaking',!!pid&&(speakers.has(pid)||(mine&&speakers.has('me'))))})
+},200);
+function callName(pid){const p=G&&G.players.find(x=>x.pid===pid);return p&&p.name||'a friend'}
+function wireCall(call){
+calls[call.peer]=call;let got=false;const nm=callName(call.peer);
+if(localStream)$('chatNote').textContent='📞 Connecting to '+nm+'…';
+const giveUp=setTimeout(()=>{if(!got&&calls[call.peer]===call){$('chatNote').textContent='📞 Could not connect to '+nm+' yet — retrying…';try{call.close()}catch(e){}}},15000);
+try{call.peerConnection&&call.peerConnection.addEventListener('iceconnectionstatechange',()=>{const s=call.peerConnection.iceConnectionState;if(s==='failed'&&!got)$('chatNote').textContent='📞 Network blocked the call with '+nm+' — retrying…';if((s==='disconnected'||s==='failed')&&got)$('chatNote').textContent='📞 Call with '+nm+' dropped — reconnecting…'})}catch(e){}
+call.on('stream',s=>{
+got=true;clearTimeout(giveUp);$('chatNote').textContent=localStream?'📞 Talking with '+nm+'. Use headphones to avoid echo.':'🔊 '+nm+' is talking. Tap 📞 Call if you want to talk too.';
+let a=document.getElementById('a_'+call.peer);if(!a){a=document.createElement('audio');a.id='a_'+call.peer;a.autoplay=true;a.setAttribute('playsinline','');$('audioBox').appendChild(a)}
+a.srcObject=s;a.play&&a.play().catch(()=>{$('chatNote').textContent='📞 Tap anywhere on the page to hear '+nm+'.';document.addEventListener('click',()=>a.play().catch(()=>{}),{once:true})});watch(call.peer,s);
+});
+const end=()=>{clearTimeout(giveUp);if(calls[call.peer]===call)delete calls[call.peer];const a=document.getElementById('a_'+call.peer);if(a)a.remove();delete meters[call.peer]};
+call.on('close',end);call.on('error',end);
+}
+function onIncomingCall(call){const old=calls[call.peer];if(old){delete calls[call.peer];try{old.close()}catch(e){}}call.answer(localStream||undefined);wireCall(call)}
+setInterval(()=>{if(localStream)try{syncVoice()}catch(e){}},5000);
+async function startVoice(){
+if(localStream)return;if(!micOK())return;
+try{localStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}})}catch(e){$('chatNote').textContent='Microphone blocked. Allow the microphone for this page in your browser settings.';return}
+for(const k in calls){try{calls[k].close()}catch(e){}}calls={};$('audioBox').textContent='';meters={};
+muted=false;watch('me',localStream);
+const c=audioCtx();if(c&&c.state==='suspended')c.resume();
+$('voiceBtn').textContent='📴 End call';$('voiceBtn').classList.add('on');$('muteBtn').hidden=false;$('muteBtn').textContent='🎙️ Mute';
+$('chatNote').textContent='You are on the call. Use headphones to avoid echo. Everyone in the room can hear you.';
+send({t:'voice',on:true});
+}
+function stopVoice(silent){
+if(!localStream)return;
+localStream.getTracks().forEach(t=>t.stop());localStream=null;delete meters.me;
+for(const k in calls){try{calls[k].close()}catch(e){}}calls={};$('audioBox').textContent='';meters={};
+$('voiceBtn').textContent='📞 Call';$('voiceBtn').classList.remove('on');$('muteBtn').hidden=true;
+if(!silent){$('chatNote').textContent='You ended the call.';send({t:'voice',on:false})}
+}
+function syncVoice(){
+if(!G||!localStream||!peer)return;
+const myIdx=G.voice.indexOf(myTok);if(myIdx<0)return;
+G.players.forEach(p=>{
+if(p.tok===myTok||!p.pid||!p.online||calls[p.pid])return;
+const j=G.voice.indexOf(p.tok);
+if(j<0||j<myIdx){try{wireCall(peer.call(p.pid,localStream))}catch(e){}}
+});
+for(const pid in calls){const p=G.players.find(x=>x.pid===pid);if(!p||!p.online){try{calls[pid].close()}catch(e){}}}
+}
+$('voiceBtn').onclick=()=>localStream?stopVoice():startVoice();
+$('muteBtn').onclick=()=>{if(!localStream)return;muted=!muted;localStream.getAudioTracks().forEach(t=>t.enabled=!muted);$('muteBtn').textContent=muted?'🔇 Unmute':'🎙️ Mute'};
+window.addEventListener('beforeunload',()=>{try{if(!isHost&&hostConn&&hostConn.open)hostConn.send({t:'bye'})}catch(e){}});
+applySize(5);
+{const r=lsGet('bingo-room'),nm=lsGet('bingo-player'),uc=(location.hash||'').replace('#','').toUpperCase();
+if(r&&r.ts&&Date.now()-r.ts<7200000&&nm&&nm.player&&typeof Peer!=='undefined'&&(!uc||uc===r.code)){$('pname').value=nm.player;$('rejoinBtn').click()}}
