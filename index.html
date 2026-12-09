@@ -164,9 +164,8 @@ select.sel{font-size:16px;padding:8px 10px;border-radius:10px;border:2px solid v
 <div class="chatrow">
 <input id="chatIn" maxlength="200" placeholder="Type a message…" autocomplete="off">
 <button id="sendBtn" type="button">Send</button>
-<button class="mic" id="micBtn" type="button" title="Hold to record a voice message" aria-label="Hold to record a voice message">🎤</button>
 </div>
-<p class="note" id="chatNote">Hold 🎤 to record a voice message, release to send.</p>
+<p class="note" id="chatNote">Tap 📞 Call to talk. You hear anyone who is talking — no need to join.</p>
 </section>
 <div id="audioBox" hidden></div>
 </div>
@@ -425,7 +424,7 @@ const PL=$('plist');PL.textContent='';
 G.players.forEach(p=>{
 const c=document.createElement('span');c.dataset.pid=p.pid||'';
 c.className='chip'+(G.status==='playing'&&currentTurn()===p.tok?' turn':'')+(winners[p.tok]!=null?' winner':'')+((p.online&&!(away&&p.tok===G.host))?'':' off');
-const nm=document.createElement('b');nm.textContent=(G.voice.includes(p.tok)?'🎧 ':'')+(p.name||'Player');c.appendChild(nm);
+const nm=document.createElement('b');nm.textContent=(G.voice.includes(p.tok)?'🎙️ ':'')+(p.name||'Player');c.appendChild(nm);
 const sm=document.createElement('small');
 sm.textContent=[p.tok===myTok?'you':'',p.tok===G.host?'host':'',(p.online&&!(away&&p.tok===G.host))?'':'offline',G.status!=='lobby'&&G.order.includes(p.tok)?(Math.min(p.lines,5)+'/5'):'',winners[p.tok]!=null?'🏆':''].filter(Boolean).join(' · ');
 c.appendChild(sm);PL.appendChild(c);
@@ -494,33 +493,7 @@ if(!me&&document.hidden===false){try{a.play().catch(()=>{})}catch(e){}}
 }
 function sendChat(){const v=$('chatIn').value.trim();if(!v)return;if(!isHost&&hostAway){$('chatNote').textContent='Chat will work again when the host returns.';return}send({t:'chat',text:v});$('chatIn').value=''}
 $('sendBtn').onclick=sendChat;$('chatIn').addEventListener('keydown',e=>{if(e.key==='Enter')sendChat()});
-// ---------- voice messages (hold to record) ----------
-let rec=null, recStream=null, recChunks=[], recT0=0, recTimer=null, recCancel=false;
-function micOK(){if(!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)||typeof MediaRecorder==='undefined'){$('chatNote').textContent='Voice needs a secure (https) page and a browser that supports the microphone. Open the game from its https link.';return false}return true}
-async function startRec(){
-if(rec||!micOK())return;
-try{recStream=await navigator.mediaDevices.getUserMedia({audio:true})}catch(e){$('chatNote').textContent='Microphone blocked. Allow the microphone for this page in your browser settings.';return}
-let mime='';for(const t of['audio/webm;codecs=opus','audio/webm','audio/mp4','audio/ogg;codecs=opus'])if(MediaRecorder.isTypeSupported(t)){mime=t;break}
-try{rec=new MediaRecorder(recStream,mime?{mimeType:mime}:undefined)}catch(e){rec=null;recStream.getTracks().forEach(t=>t.stop());return}
-recChunks=[];recCancel=false;recT0=Date.now();
-rec.ondataavailable=e=>{if(e.data&&e.data.size)recChunks.push(e.data)};
-rec.onstop=async()=>{
-recStream.getTracks().forEach(t=>t.stop());clearTimeout(recTimer);$('micBtn').classList.remove('rec');
-const dur=(Date.now()-recT0)/1000, type=rec.mimeType||mime||'audio/webm';rec=null;
-if(recCancel||dur<0.6||!recChunks.length){$('chatNote').textContent='Hold 🎤 a bit longer to record a message.';return}
-const blob=new Blob(recChunks,{type});if(blob.size>380000){$('chatNote').textContent='That message is too long. Keep it under 30 seconds.';return}
-const data=await blob.arrayBuffer();
-onChatMsg({t:'vm',from:myTok,name:player,data,mime:type,dur});
-send({t:'vm',data,mime:type,dur});$('chatNote').textContent='Voice message sent.';
-};
-rec.start();$('micBtn').classList.add('rec');$('chatNote').textContent='Recording… release to send';
-recTimer=setTimeout(stopRec,30000);
-}
-function stopRec(cancel){if(rec&&rec.state!=='inactive'){recCancel=!!cancel;rec.stop()}}
-{const mb=$('micBtn');let holding=false;
-mb.addEventListener('pointerdown',async e=>{e.preventDefault();holding=true;try{mb.setPointerCapture(e.pointerId)}catch(_){}await startRec();if(!holding)stopRec()});
-const up=()=>{holding=false;stopRec()};mb.addEventListener('pointerup',up);mb.addEventListener('pointercancel',up);
-mb.addEventListener('contextmenu',e=>e.preventDefault())}
+function micOK(){if(!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)){$('chatNote').textContent='Calling needs a secure (https) page and a browser that supports the microphone. Open the game from its https link.';return false}return true}
 // ---------- live voice call (group, peer-to-peer audio) ----------
 let localStream=null, calls={}, muted=false, actx=null, meters={};
 function audioCtx(){if(!actx){try{actx=new (window.AudioContext||window.webkitAudioContext)()}catch(e){}}return actx}
@@ -536,26 +509,27 @@ document.querySelectorAll('#plist .chip').forEach(c=>{const pid=c.dataset.pid;co
 function callName(pid){const p=G&&G.players.find(x=>x.pid===pid);return p&&p.name||'a friend'}
 function wireCall(call){
 calls[call.peer]=call;let got=false;const nm=callName(call.peer);
-$('chatNote').textContent='📞 Connecting to '+nm+'…';
+if(localStream)$('chatNote').textContent='📞 Connecting to '+nm+'…';
 const giveUp=setTimeout(()=>{if(!got&&calls[call.peer]===call){$('chatNote').textContent='📞 Could not connect to '+nm+' yet — retrying…';try{call.close()}catch(e){}}},15000);
 try{call.peerConnection&&call.peerConnection.addEventListener('iceconnectionstatechange',()=>{const s=call.peerConnection.iceConnectionState;if(s==='failed'&&!got)$('chatNote').textContent='📞 Network blocked the call with '+nm+' — retrying…';if((s==='disconnected'||s==='failed')&&got)$('chatNote').textContent='📞 Call with '+nm+' dropped — reconnecting…'})}catch(e){}
 call.on('stream',s=>{
-got=true;clearTimeout(giveUp);$('chatNote').textContent='📞 Talking with '+nm+'. Use headphones to avoid echo.';
+got=true;clearTimeout(giveUp);$('chatNote').textContent=localStream?'📞 Talking with '+nm+'. Use headphones to avoid echo.':'🔊 '+nm+' is talking. Tap 📞 Call if you want to talk too.';
 let a=document.getElementById('a_'+call.peer);if(!a){a=document.createElement('audio');a.id='a_'+call.peer;a.autoplay=true;a.setAttribute('playsinline','');$('audioBox').appendChild(a)}
 a.srcObject=s;a.play&&a.play().catch(()=>{$('chatNote').textContent='📞 Tap anywhere on the page to hear '+nm+'.';document.addEventListener('click',()=>a.play().catch(()=>{}),{once:true})});watch(call.peer,s);
 });
 const end=()=>{clearTimeout(giveUp);if(calls[call.peer]===call)delete calls[call.peer];const a=document.getElementById('a_'+call.peer);if(a)a.remove();delete meters[call.peer]};
 call.on('close',end);call.on('error',end);
 }
-function onIncomingCall(call){if(!localStream){try{call.close()}catch(e){}return}call.answer(localStream);wireCall(call)}
+function onIncomingCall(call){const old=calls[call.peer];if(old){delete calls[call.peer];try{old.close()}catch(e){}}call.answer(localStream||undefined);wireCall(call)}
 setInterval(()=>{if(localStream)try{syncVoice()}catch(e){}},5000);
 async function startVoice(){
 if(localStream)return;if(!micOK())return;
 try{localStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}})}catch(e){$('chatNote').textContent='Microphone blocked. Allow the microphone for this page in your browser settings.';return}
+for(const k in calls){try{calls[k].close()}catch(e){}}calls={};$('audioBox').textContent='';meters={};
 muted=false;watch('me',localStream);
 const c=audioCtx();if(c&&c.state==='suspended')c.resume();
 $('voiceBtn').textContent='📴 End call';$('voiceBtn').classList.add('on');$('muteBtn').hidden=false;$('muteBtn').textContent='🎙️ Mute';
-$('chatNote').textContent='You are on the call. Use headphones to avoid echo. Waiting for friends to join the call…';
+$('chatNote').textContent='You are on the call. Use headphones to avoid echo. Everyone in the room can hear you.';
 send({t:'voice',on:true});
 }
 function stopVoice(silent){
@@ -568,11 +542,12 @@ if(!silent){$('chatNote').textContent='You ended the call.';send({t:'voice',on:f
 function syncVoice(){
 if(!G||!localStream||!peer)return;
 const myIdx=G.voice.indexOf(myTok);if(myIdx<0)return;
-G.voice.forEach((tok,i)=>{
-if(i>=myIdx)return;const p=G.players.find(x=>x.tok===tok);
-if(p&&p.pid&&p.online&&!calls[p.pid]){try{wireCall(peer.call(p.pid,localStream))}catch(e){}}
+G.players.forEach(p=>{
+if(p.tok===myTok||!p.pid||!p.online||calls[p.pid])return;
+const j=G.voice.indexOf(p.tok);
+if(j<0||j<myIdx){try{wireCall(peer.call(p.pid,localStream))}catch(e){}}
 });
-for(const pid in calls){const p=G.players.find(x=>x.pid===pid);if(!p||!G.voice.includes(p.tok)){try{calls[pid].close()}catch(e){}}}
+for(const pid in calls){const p=G.players.find(x=>x.pid===pid);if(!p||!p.online){try{calls[pid].close()}catch(e){}}}
 }
 $('voiceBtn').onclick=()=>localStream?stopVoice():startVoice();
 $('muteBtn').onclick=()=>{if(!localStream)return;muted=!muted;localStream.getAudioTracks().forEach(t=>t.enabled=!muted);$('muteBtn').textContent=muted?'🔇 Unmute':'🎙️ Mute'};
