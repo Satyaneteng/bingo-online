@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+<defs><radialGradient id="g" cx="32%" cy="28%" r="80%"><stop offset="0" stop-color="#ffb199"/><stop offset=".5" stop-color="#e4572e"/><stop offset="1" stop-color="#a8340f"/></radialGradient></defs>
+<circle cx="32" cy="32" r="30" fill="url(#g)"/>
+<ellipse cx="21" cy="15" rx="10" ry="5" fill="#fff" opacity=".45" transform="rotate(-30 21 15)"/>
+<circle cx="32" cy="34" r="17" fill="#fff"/>
+<text x="32" y="45" font-family="Verdana,Arial,sans-serif" font-weight="900" font-size="30" text-anchor="middle" fill="#e4572e">B</text>
+</svg>
