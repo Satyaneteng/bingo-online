@@ -35,6 +35,84 @@
     }).observe(calls, { childList: true, subtree: true, characterData: true });
   }
 
+  /* ---------- win music: an original ~5 second fanfare, made live with Web Audio ---------- */
+  var actx = null;
+  function audio() {
+    if (!actx) { var C = window.AudioContext || window.webkitAudioContext; if (!C) return null; actx = new C(); }
+    if (actx.state === 'suspended') actx.resume();
+    return actx;
+  }
+  /* phones only allow sound after a tap, so unlock audio on the first touch */
+  ['pointerdown', 'touchstart', 'keydown'].forEach(function (ev) {
+    document.addEventListener(ev, function unlock() { audio(); document.removeEventListener(ev, unlock); }, { passive: true });
+  });
+  var FREQ = function (n) { return 440 * Math.pow(2, (n - 69) / 12); };
+  function tone(ac, out, midi, t, dur, type, vol, bright) {
+    var o = ac.createOscillator(), g = ac.createGain(), f = ac.createBiquadFilter();
+    o.type = type; o.frequency.setValueAtTime(FREQ(midi), t);
+    f.type = 'lowpass'; f.frequency.setValueAtTime(bright || 2600, t); f.Q.value = 1;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.02);
+    g.gain.setValueAtTime(vol, t + Math.max(0.03, dur - 0.08)); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(f); f.connect(g); g.connect(out); o.start(t); o.stop(t + dur + 0.05);
+  }
+  function noise(ac, out, t, dur, vol, hp) {
+    var len = Math.floor(ac.sampleRate * dur), buf = ac.createBuffer(1, len, ac.sampleRate), d = buf.getChannelData(0), i;
+    for (i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2);
+    var s = ac.createBufferSource(), g = ac.createGain(), f = ac.createBiquadFilter();
+    s.buffer = buf; f.type = 'highpass'; f.frequency.value = hp || 1200; g.gain.value = vol;
+    s.connect(f); f.connect(g); g.connect(out); s.start(t);
+  }
+  function kick(ac, out, t) {
+    var o = ac.createOscillator(), g = ac.createGain();
+    o.frequency.setValueAtTime(140, t); o.frequency.exponentialRampToValueAtTime(45, t + 0.18);
+    g.gain.setValueAtTime(0.7, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
+    o.connect(g); g.connect(out); o.start(t); o.stop(t + 0.3);
+  }
+  function fanfare() {
+    var ac = audio(); if (!ac) return;
+    var out = ac.createGain(), t0 = ac.currentTime + 0.05, b = 0.2; /* one eighth note */
+    out.gain.value = 0.5; out.connect(ac.destination);
+    /* drum roll into the tune */
+    for (var r = 0; r < 8; r++) noise(ac, out, t0 + r * 0.05, 0.06, 0.18 + r * 0.03, 1800);
+    var s = t0 + 0.45;
+    /* melody: [midi note, start in eighths, length in eighths] */
+    var mel = [[67,0,1],[67,1,1],[67,2,1],[72,3,3],[76,6,1],[74,7,1],[72,8,1],[76,9,1],[79,10,4],
+               [77,14,1],[76,15,1],[74,16,1],[77,17,1],[81,18,2],[79,20,1],[84,21,5]];
+    mel.forEach(function (m) {
+      tone(ac, out, m[0], s + m[1] * b, m[2] * b, 'sawtooth', 0.16, 3200);
+      tone(ac, out, m[0] + 12, s + m[1] * b, m[2] * b, 'square', 0.035, 4200);
+    });
+    /* bass and chords */
+    [[48,0,6],[53,6,4],[55,10,4],[53,14,4],[55,18,3],[48,21,5]].forEach(function (m) {
+      tone(ac, out, m[0], s + m[1] * b, m[2] * b, 'triangle', 0.28, 900);
+      tone(ac, out, m[0] + 16, s + m[1] * b, m[2] * b, 'triangle', 0.06, 1800);
+      tone(ac, out, m[0] + 19, s + m[1] * b, m[2] * b, 'triangle', 0.06, 1800);
+    });
+    /* beat */
+    for (var k = 0; k < 22; k += 2) { kick(ac, out, s + k * b); noise(ac, out, s + (k + 1) * b, 0.08, 0.12, 6000); }
+    /* final cymbal and sparkle */
+    noise(ac, out, s + 21 * b, 1.1, 0.25, 5000);
+    [96, 100, 103, 108].forEach(function (n, i) { tone(ac, out, n, s + 21 * b + i * 0.07, 0.35, 'sine', 0.05, 9000); });
+  }
+  function chime() {
+    var ac = audio(); if (!ac) return;
+    var out = ac.createGain(), t = ac.currentTime + 0.05; out.gain.value = 0.45; out.connect(ac.destination);
+    [72, 76, 79, 84].forEach(function (n, i) { tone(ac, out, n, t + i * 0.13, 0.5, 'triangle', 0.18, 3000); });
+  }
+  window.bingoFanfare = fanfare;
+
+  /* ---------- keep the screen awake during online games (stops phones from sleeping mid-game) ---------- */
+  var lock = null, chatCard = document.getElementById('chatCard');
+  function wantLock() { return chatCard && !chatCard.hidden && document.visibilityState === 'visible'; }
+  function syncLock() {
+    if (!('wakeLock' in navigator)) return;
+    if (wantLock() && !lock) {
+      navigator.wakeLock.request('screen').then(function (l) { lock = l; l.addEventListener('release', function () { lock = null; }); }).catch(function () {});
+    } else if (!wantLock() && lock) { lock.release().catch(function () {}); lock = null; }
+  }
+  if (chatCard) new MutationObserver(syncLock).observe(chatCard, { attributes: true, attributeFilter: ['hidden'] });
+  document.addEventListener('visibilitychange', syncLock);
+
   /* confetti when I win */
   var win = document.getElementById('win'), cv = null;
   function confetti() {
@@ -60,9 +138,10 @@
   if (win) {
     var wasShown = false;
     new MutationObserver(function () {
-      var shown = !win.hidden && /You won/.test(win.textContent);
-      if (shown && !wasShown) confetti();
-      wasShown = shown;
+      var txt = win.hidden ? '' : win.textContent, shown = /You won/.test(txt), other = !shown && /BINGO/.test(txt);
+      if (shown && wasShown !== 'me') { confetti(); fanfare(); }
+      else if (other && wasShown !== 'other') chime();
+      wasShown = shown ? 'me' : other ? 'other' : false;
     }).observe(win, { attributes: true, childList: true, characterData: true, subtree: true });
   }
   /* quick Call button at the top (mobile friendly): mirrors the Call / Mute buttons in the chat card */
