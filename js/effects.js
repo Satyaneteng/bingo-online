@@ -150,7 +150,7 @@
   if (vb && mb && chat && wrap) {
     var st = document.createElement('style');
     st.textContent =
-      '#callFab{position:sticky;top:max(8px,env(safe-area-inset-top));z-index:40;display:flex;justify-content:flex-end;gap:8px;margin-bottom:-6px;pointer-events:none}' +
+      '#callFab{position:sticky;top:max(8px,env(safe-area-inset-top));z-index:40;display:flex;justify-content:flex-end;gap:8px;margin-bottom:0;pointer-events:none}' +
       '#callFab[hidden]{display:none}' +
       '#callFab button{pointer-events:auto;min-height:44px;padding:8px 16px;border:0;border-radius:999px;font:inherit;font-weight:800;font-size:.95rem;color:#fff;background:#1a9e5c;box-shadow:0 4px 12px rgba(0,0,0,.28);cursor:pointer}' +
       '#callFab button:active{transform:scale(.96)}' +
@@ -167,7 +167,7 @@
     fm.onclick = function () { mb.click(); };
     var note = document.getElementById('chatNote');
     var syncFab = function () {
-      fab.hidden = chat.hidden;
+      fab.hidden = chat.hidden; document.body.classList.toggle('in-room', !chat.hidden);
       var on = vb.classList.contains('on');
       fc.textContent = on ? '\uD83D\uDCF4 End call' : '\uD83D\uDCDE Call';
       fc.classList.toggle('on', on);
