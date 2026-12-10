@@ -172,3 +172,13 @@ button.act:active,button.small:active{transform:scale(.97)}
 .th-arcade .cell.inline{background:#00ffaa;color:#111;border-color:#00ffaa;box-shadow:0 0 10px #00ffaa}
 .th-arcade .letter{background:#111;color:#00ffaa;border-color:#00ffaa;border-radius:2px;font-family:"Courier New",ui-monospace,monospace}
 .th-arcade .letter.done{background:#ff2d55;border-color:#ff2d55;color:#111}
+/* ---------- phone fixes ---------- */
+.cell.pending{outline:3px solid var(--accent);outline-offset:1px;transform:scale(1.1);z-index:2;position:relative}
+.turnbar.urgent{box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 45%,transparent)}
+.roomtop{flex-wrap:wrap}
+.code{font-size:clamp(1.35rem,7.2vw,1.9rem);letter-spacing:.14em;white-space:nowrap}
+@media (max-width:600px){
+  /* big boards (8x8 to 10x10) use the full screen width with thin gaps, so numbers are bigger to tap */
+  #game .board.big{width:calc(100vw - 8px);margin-left:calc(50% - 50vw + 4px);margin-right:0;gap:2px;padding:3px;border-radius:10px}
+  body.in-room .logo{width:min(58%,230px)}
+}
