@@ -95,6 +95,9 @@ return fetch('https://'+m.app+'.metered.live/api/v1/turn/credentials?apiKey='+en
 /* use the last known-good relay at once (no waiting), then confirm it in the background */
 try{const c=JSON.parse(localStorage.getItem('bingo-turn')||'null');if(c&&Array.isArray(c.l)&&Date.now()-c.ts<6*3600e3)use(c.l,'main')}catch(e){}
 check();setInterval(check,20*60*1000);}
+let sentBoard='',pendIdx=-1,pendKey='',turnDeadline=0;
+function tickTurn(){const tb=$('turnBar');if(!tb||!G||mode!=='online')return;const base=tb.dataset.base||tb.textContent;if(turnDeadline&&G.status==='playing'&&!hostAway){const s=Math.max(0,Math.ceil((turnDeadline-Date.now())/1000));tb.textContent=base+' · ⏱ '+s+'s';tb.classList.toggle('urgent',s<=5)}else{tb.classList.remove('urgent')}}
+setInterval(tickTurn,1000);
 let hostAway=false, lastPong=0, pingTimer=null, resuming=false, roomClosed=false, restoreTimer=null, restoreTries=0, needTap=false;
 let peer=null, isHost=false, code='', hostConn=null, G=null, S=null, P=new Map(), boardKey='', claimed='', lastLines=-1, myPid='', leaving=false, retryTimer=null, openTimer=null;
 function newCode(){let s='';const r=new Uint32Array(5);try{crypto.getRandomValues(r)}catch(e){for(let i=0;i<5;i++)r[i]=Math.random()*1e9}for(let i=0;i<5;i++)s+=CODE_CHARS[r[i]%CODE_CHARS.length];return s}
@@ -147,10 +150,37 @@ peer.on('call',onIncomingCall);
 }
 function dropConn(conn){const p=conn._tok&&P.get(conn._tok);if(p&&p.conn===conn){p.online=false;p.conn=null;S.voice=S.voice.filter(t=>t!==p.tok);if(S.status==='playing'&&S.order[S.turn%S.order.length]===p.tok)advanceTurn();hostBroadcast()}}
 setInterval(()=>{if(!isHost||!S)return;P.forEach(p=>{if(p.tok!==myTok&&p.online&&p.conn&&Date.now()-(p.seen||0)>16000){const c=p.conn;try{c.close()}catch(e){}dropConn(c)}})},5000);
-function viewState(){return{code,size:S.size,status:S.status,order:S.order,turn:S.turn,calls:S.calls,last:S.last,winners:S.winners,round:S.round,voice:S.voice,host:myTok,
-players:[...P.values()].filter(p=>!p.left).sort((a,b)=>a.joined-b.joined).map(p=>({tok:p.tok,name:p.name,lines:p.lines||0,pid:p.pid,online:!!p.online,joined:p.joined}))}}
+function viewState(){return{seq:S.seq||0,tl:turnLeft(),tie:S.tie||null,code,size:S.size,status:S.status,order:S.order,turn:S.turn,calls:S.calls,last:S.last,winners:S.winners,round:S.round,voice:S.voice,host:myTok,
+players:[...P.values()].filter(p=>!p.left).sort((a,b)=>a.joined-b.joined).map(p=>({tok:p.tok,name:p.name,lines:p.lines||0,pid:p.pid,online:!!p.online,joined:p.joined,hb:!!(p.board&&p.board.r===S.round)}))}}
 function persistHost(){lsSet('bingo-host-'+code,{S:{size:S.size,status:S.status,order:S.order,turn:S.turn,calls:S.calls,last:S.last,winners:S.winners,round:S.round},players:[...P.values()].map(p=>({tok:p.tok,name:p.name,lines:p.lines||0,joined:p.joined,left:!!p.left}))})}
-function hostBroadcast(){const st=viewState();persistHost();P.forEach(p=>{if(p.conn&&p.conn.open)try{p.conn.send({t:'state',s:st})}catch(e){}});applyState(st)}
+const TURN_MS=20000;let lastTurnKey='';
+function turnLeft(){return S&&S.status==='playing'?Math.max(0,TURN_MS-(Date.now()-(S.turnAt||Date.now()))):0}
+function hostBroadcast(){
+const tk=S.round+'|'+S.turn+'|'+S.calls.length+'|'+S.status;if(tk!==lastTurnKey){lastTurnKey=tk;S.turnAt=Date.now()}
+S.seq=Math.max((S.seq||0)+1,Date.now());
+const st=viewState();persistHost();P.forEach(p=>{if(p.conn&&p.conn.open)try{p.conn.send({t:'state',s:st})}catch(e){}});applyState(st)}
+function linesOn(nums,n,set){let c=0;const at=(r,k)=>set.has(nums[r*n+k]);
+for(let r=0;r<n;r++){let ok=true;for(let k=0;k<n;k++)if(!at(r,k)){ok=false;break}if(ok)c++}
+for(let k=0;k<n;k++){let ok=true;for(let r=0;r<n;r++)if(!at(r,k)){ok=false;break}if(ok)c++}
+let d1=true,d2=true;for(let i=0;i<n;i++){if(!at(i,i))d1=false;if(!at(i,n-1-i))d2=false}return c+(d1?1:0)+(d2?1:0)}
+function checkWins(){
+if(!S||S.status!=='playing')return;const set=new Set(S.calls),W=[];
+S.order.forEach(t=>{const p=P.get(t);if(p&&p.board&&p.board.r===S.round){p.lines=linesOn(p.board.nums,S.size,set);if(p.lines>=NEED)W.push(t)}});
+if(!W.length)return;
+/* tie-break: the player who called the winning number wins; otherwise the next winner in turn order after the caller */
+const by=S.last&&S.last.by;let w=W[0],why='only';
+if(W.length>1){if(W.includes(by)){w=by;why='caller'}else{const n=S.order.length,i0=Math.max(0,S.order.indexOf(by));for(let k=1;k<=n;k++){const t=S.order[(i0+k)%n];if(W.includes(t)){w=t;break}}why='next'}}
+S.status='done';S.winners={[w]:S.calls.length};S.tie=W.length>1?{also:W.filter(t=>t!==w),why}:null;
+}
+function autoCall(){
+if(!isHost||!S||S.status!=='playing'||!S.order.length||leaving)return;
+if(Date.now()-(S.turnAt||Date.now())<TURN_MS)return;
+const cu=S.order[S.turn%S.order.length],left=[];for(let n=1;n<=S.size*S.size;n++)if(!S.calls.includes(n))left.push(n);
+if(!left.length)return;const n=left[Math.floor(Math.random()*left.length)];
+S.calls.push(n);S.last={n,by:cu,auto:1};advanceTurn();checkWins();hostBroadcast();
+}
+setInterval(autoCall,1000);
+setInterval(()=>{if(!isHost||!S||leaving)return;const st=viewState();P.forEach(p=>{if(p.tok!==myTok&&p.conn&&p.conn.open)try{p.conn.send({t:'state',s:st})}catch(e){}})},3000);
 function advanceTurn(){
 const n=S.order.length;if(!n)return;S.turn++;
 for(let i=0;i<n;i++){const p=P.get(S.order[S.turn%n]);if(p&&p.online&&!p.left)return;S.turn++}
@@ -167,11 +197,16 @@ function hostHandle(tok,m){
 if(!m||!S)return;const p=P.get(tok);if(!p)return;
 if(m.t==='call'){
 const n=+m.n;if(S.status!=='playing'||S.order[S.turn%S.order.length]!==tok||!(n>=1&&n<=S.size*S.size)||S.calls.includes(n))return;
-S.calls.push(n);S.last={n,by:tok};advanceTurn();hostBroadcast();
+S.calls.push(n);S.last={n,by:tok};advanceTurn();checkWins();hostBroadcast();
 }else if(m.t==='lines'){p.lines=Math.max(0,Math.min(99,+m.n||0));hostBroadcast()}
 else if(m.t==='bingo'){
 const cc=+m.cc;if(cc!==S.calls.length||!S.order.includes(tok))return;
-if(S.status==='playing'||(S.status==='done'&&S.winners&&Object.values(S.winners).includes(cc))){S.status='done';S.winners=Object.assign({},S.winners||{});S.winners[tok]=cc;hostBroadcast()}
+if(p.board&&p.board.r===S.round)return; /* the host checks this player's board itself */
+if(S.status==='playing'){S.status='done';S.winners={[tok]:cc};S.tie=null;hostBroadcast()}
+}else if(m.t==='board'){
+const nums=Array.isArray(m.nums)?m.nums.map(Number):[],sz=S.size*S.size;
+if(m.r===S.round&&nums.length===sz&&new Set(nums).size===sz&&nums.every(x=>x>=1&&x<=sz)){p.board={r:S.round,nums};checkWins();hostBroadcast()}
+}else if(m.t==='bye'){if(p.conn){const c=p.conn;try{c.close()}catch(e){}dropConn(c)}
 }else if(m.t==='chat'){relay({t:'chat',from:tok,name:p.name,text:String(m.text||'').slice(0,200)},null)}
 else if(m.t==='vm'){if(m.data&&m.data.byteLength<400000)relay({t:'vm',from:tok,name:p.name,data:m.data,mime:m.mime,dur:m.dur},tok)}
 else if(m.t==='voice'){S.voice=S.voice.filter(t=>t!==tok);if(m.on)S.voice.push(tok);hostBroadcast()}
@@ -182,7 +217,7 @@ function startRound(){
 if(!isHost)return;
 const live=[...P.values()].filter(p=>p.online&&!p.left).sort((a,b)=>a.joined-b.joined);if(live.length<2)return;
 P.forEach(p=>p.lines=0);
-S.order=live.map(p=>p.tok);S.turn=Math.floor(Math.random()*S.order.length);S.calls=[];S.winners=null;S.last=null;S.status='playing';S.round++;S.size=N;hostBroadcast();
+S.order=live.map(p=>p.tok);S.turn=Math.floor(Math.random()*S.order.length);S.calls=[];S.tie=null;S.winners=null;S.last=null;S.status='playing';S.round++;S.size=N;hostBroadcast();
 }
 // --- guest side ---
 function startGuest(c,resume){
@@ -205,7 +240,7 @@ const conn=peer.connect(PEER_PREFIX+code,{reliable:true});hostConn=conn;
 conn.on('open',()=>{clearTimeout(retryTimer);lastPong=Date.now();clearInterval(pingTimer);pingTimer=setInterval(pingHost,4000);conn.send({t:'join',tok:myTok,name:player,pid:myPid});lsSet('bingo-room',{code,host:false,ts:Date.now()})});
 conn.on('data',m=>{
 lastPong=Date.now();
-if(m.t==='state'){const firstState=!G;if(m.s.status==='closed'){roomClosed=true;lsSet('bingo-room',null)}else if(hostAway){hostAway=false;sysMsg('Host is back — game resumed')}applyState(m.s);if(firstState&&m.s.status!=='closed')enterRoomUI()}
+if(m.t==='state'){const firstState=!G;if(m.s.status==='closed'){roomClosed=true;lsSet('bingo-room',null)}else if(hostAway){hostAway=false;sysMsg('Host is back — game resumed');G=null}applyState(m.s);if(firstState&&m.s.status!=='closed')enterRoomUI()}
 else if(m.t==='chat'||m.t==='vm')onChatMsg(m);
 });
 const lost=()=>{if(leaving||roomClosed||conn!==hostConn)return;if(G||resuming)markHostAway();else if(!first)scheduleRetry()};
@@ -280,6 +315,7 @@ setTimeout(()=>{$('copyCode').textContent='Copy invite'},2000);
 // --- render online state ---
 function applyState(st){
 if(st.status==='closed'){roomMsg('The host closed this room.');$('turnBar').hidden=false;$('turnBar').textContent='Room closed';return}
+if(G&&st.seq&&G.seq===st.seq&&!isHost)return;
 G=st;if(mode==='online')onlineRender();
 }
 function onlineRender(){
@@ -321,9 +357,14 @@ if(saved&&saved.key===key&&Array.isArray(saved.nums)&&saved.nums.length===N*N)nu
 else{nums=freshBoard();lsSet('bingo-board-'+code,{key,nums})}
 boardKey=key;lastLines=-1;
 }
+{const me=G.players.find(p=>p.tok===myTok);if(inGame&&me&&!me.hb&&G.status!=='done'&&sentBoard!==key+'|'+G.seq){sentBoard=key+'|'+G.seq;send({t:'board',r:G.round,nums});if(G!==st0)return}}
 marked=new Set(nums.map((n,i)=>calls.includes(n)?i:-1).filter(i=>i>=0));evaluate();
 const lastIdx=G.last?nums.indexOf(G.last.n):-1, myTurn=G.status==='playing'&&currentTurn()===myTok&&inGame&&!away;
-drawBoard(lastIdx,i=>myTurn&&!marked.has(i),i=>send({t:'call',n:nums[i]}));
+if(!myTurn||pendKey!==G.seq+'')pendIdx=-1;
+drawBoard(lastIdx,i=>myTurn&&!marked.has(i),i=>{
+if(N>=8&&pendIdx!==i){pendIdx=i;pendKey=G.seq+'';[...$('board').children].forEach((c,j)=>c.classList.toggle('pending',j===i));const tb=$('turnBar');tb.dataset.base='👆 Tap '+nums[i]+' again to call it';tickTurn();return}
+pendIdx=-1;send({t:'call',n:nums[i]})});
+if(pendIdx>=0&&$('board').children[pendIdx])$('board').children[pendIdx].classList.add('pending');
 $('board').classList.toggle('wait',!myTurn);
 if(inGame&&done.length!==lastLines){lastLines=done.length;send({t:'lines',n:done.length});if(G!==st0)return}
 const ckey=G.round+'|'+calls.length;
@@ -333,11 +374,13 @@ if(G.status==='done'){
 const ws=Object.keys(winners).map(nameOf);
 tb.textContent='🏆 '+ws.join(' & ')+(ws.length>1?' win!':' wins!');
 $('win').hidden=false;$('win').textContent=winners[myTok]!=null?'🎉 BINGO! You won! 🎉':ws.join(' & ')+' got BINGO first!';
+if(G.tie&&G.tie.also&&G.tie.also.length)$('win').textContent+=' (Tie-break: '+(G.tie.why==='caller'?ws.join(' & ')+' called the winning number':ws.join(' & ')+' was next in turn after the caller')+'. Also had BINGO: '+G.tie.also.map(nameOf).join(', ')+')';
 }else{
 $('win').hidden=true;
-tb.textContent=away?'⏳ Host is away — waiting for the host to come back…':!inGame?'Game in progress — you\'ll join next round':myTurn?'Your turn — tap a number to call it':'Waiting for '+nameOf(currentTurn())+' to call…';
+tb.textContent=away?'⏳ Host is away — waiting for the host to come back…':!inGame?'Game in progress — you\'ll join next round':myTurn?(pendIdx>=0?'👆 Tap '+nums[pendIdx]+' again to call it':'Your turn — tap a number to call it'):'Waiting for '+nameOf(currentTurn())+' to call…';
 }
-$('status').innerHTML=!inGame?'👀 Watching this round':G.last?esc(nameOf(G.last.by))+' called <b>'+esc(G.last.n)+'</b> · Your lines: '+Math.min(done.length,5)+'/5':'Round '+G.round+' started — '+esc(nameOf(currentTurn()))+' calls first.';
+tb.dataset.base=tb.textContent;turnDeadline=G.status==='playing'&&!away?Date.now()+(G.tl||0):0;tickTurn();
+$('status').innerHTML=!inGame?'👀 Watching this round':G.last?esc(nameOf(G.last.by))+(G.last.auto?' ran out of time — auto-called <b>':' called <b>')+esc(G.last.n)+'</b> · Your lines: '+Math.min(done.length,5)+'/5':'Round '+G.round+' started — '+esc(nameOf(currentTurn()))+' calls first.';
 const C=$('calls');C.textContent='';calls.forEach(n=>{const s=document.createElement('span');s.textContent=n;C.appendChild(s)});$('callCount').textContent=calls.length;
 $('skipBtn').hidden=!(amHost&&G.status==='playing');
 $('roundBtn').hidden=!(amHost&&G.status==='done');
@@ -449,7 +492,9 @@ callStatus();
 }
 $('voiceBtn').onclick=()=>localStream?stopVoice():startVoice();
 $('muteBtn').onclick=()=>{if(!localStream)return;muted=!muted;localStream.getAudioTracks().forEach(t=>t.enabled=!muted);$('muteBtn').textContent=muted?'🔇 Unmute':'🎙️ Mute'};
-window.addEventListener('beforeunload',()=>{try{if(!isHost&&hostConn&&hostConn.open)hostConn.send({t:'bye'})}catch(e){}});
+const sayBye=()=>{try{if(!isHost&&hostConn&&hostConn.open)hostConn.send({t:'bye'})}catch(e){}};
+window.addEventListener('beforeunload',e=>{sayBye();if(isHost&&S&&S.status==='playing'&&!leaving){e.preventDefault();e.returnValue=''}});
+window.addEventListener('pagehide',sayBye);
 applySize(5);
 {const r=lsGet('bingo-room'),nm=lsGet('bingo-player'),uc=(location.hash||'').replace('#','').toUpperCase();
 if(r&&r.ts&&Date.now()-r.ts<7200000&&nm&&nm.player&&typeof Peer!=='undefined'&&(!uc||uc===r.code)){$('pname').value=nm.player;$('rejoinBtn').click()}}
