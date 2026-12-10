@@ -109,3 +109,31 @@ canvas#confetti{position:fixed;inset:0;width:100%;height:100%;pointer-events:non
 button.act:active,button.small:active{transform:scale(.97)}
 /* slightly smaller board on phones */
 @media (max-width:600px){#game .letters,#game .board{width:88%;margin-left:auto;margin-right:auto}}
+/* ---------- board themes ---------- */
+.themebar{display:flex;gap:5px;justify-content:center;flex-wrap:wrap}
+.themebar button{display:inline-flex;align-items:center;gap:4px;border:2px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:5px 10px;font-weight:700;font-size:.8rem;cursor:pointer;min-height:36px;white-space:nowrap}
+.themebar button.on{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 25%,transparent)}
+/* Neon night */
+.th-neon #board{background:radial-gradient(circle at 18% 12%,rgba(140,60,255,.45) 0,transparent 45%),radial-gradient(circle at 85% 88%,rgba(0,200,255,.35) 0,transparent 50%),url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cg fill='white'%3E%3Ccircle cx='12' cy='18' r='1.1' opacity='.9'/%3E%3Ccircle cx='60' cy='9' r='.7' opacity='.6'/%3E%3Ccircle cx='104' cy='30' r='1.3' opacity='.8'/%3E%3Ccircle cx='31' cy='71' r='.8' opacity='.5'/%3E%3Ccircle cx='88' cy='77' r='1' opacity='.7'/%3E%3Ccircle cx='130' cy='101' r='.7' opacity='.6'/%3E%3Ccircle cx='47' cy='121' r='1.2' opacity='.8'/%3E%3Ccircle cx='118' cy='131' r='.6' opacity='.5'/%3E%3C/g%3E%3C/svg%3E"),#0b0b1a;border-color:#4b2f8f;box-shadow:0 0 22px rgba(160,80,255,.35);animation:neonGlow 3s ease-in-out infinite}
+@keyframes neonGlow{50%{box-shadow:0 0 34px rgba(0,229,255,.4)}}
+.th-neon .cell{background:rgba(255,255,255,.05);color:#ece8ff;border-color:#5a46b8;box-shadow:inset 0 0 8px rgba(120,90,255,.25)}
+.th-neon .cell.marked{background:rgba(255,46,151,.16);color:#ff5fb0;border-color:#ff2e97;box-shadow:0 0 10px #ff2e97,inset 0 0 8px rgba(255,46,151,.4)}
+.th-neon .cell.inline{background:rgba(57,255,20,.13);color:#8dff7a;border-color:#39ff14;box-shadow:0 0 12px #39ff14}
+.th-neon .letter{background:#0b0b1a;color:#00e5ff;border-color:#00e5ff;text-shadow:0 0 8px #00e5ff;box-shadow:0 0 10px rgba(0,229,255,.35)}
+.th-neon .letter.done{background:#ff2e97;border-color:#ff2e97;color:#fff;text-shadow:none;box-shadow:0 0 16px #ff2e97}
+/* Candy */
+.th-candy #board{background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Ccircle cx='5' cy='5' r='2.6' fill='white' fill-opacity='.75'/%3E%3Ccircle cx='17' cy='17' r='2' fill='%23ff9cc8' fill-opacity='.55'/%3E%3C/svg%3E"),linear-gradient(135deg,#ffd6e8,#d9f0ff 55%,#fff3c4);border:2px solid #ffb3d1}
+.th-candy .cell{background:#fff;color:#7a3fa8;border:2px solid #ffc1dc;border-radius:50%;box-shadow:0 3px 0 #ffb3d1}
+.th-candy .cell.marked{background:linear-gradient(#ff9cc9,#ff5fa2);color:#fff;border-color:#ff5fa2;box-shadow:0 3px 0 #d93d84}
+.th-candy .cell.inline{background:linear-gradient(#8ff0cd,#2cc79a);color:#fff;border-color:#2cc79a;box-shadow:0 3px 0 #1d9d79}
+.th-candy .cell.marked::after{opacity:.45}
+.th-candy .letter{background:linear-gradient(#fff,#ffe3f0);color:#ff5fa2;border-color:#ffc1dc;border-radius:18px}
+.th-candy .letter.done{background:linear-gradient(#ff9cc9,#ff5fa2);border-color:#ff5fa2;color:#fff}
+/* Casino felt */
+.th-gold #board{background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .22 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"),radial-gradient(circle at 50% 40%,#23864f,#0e4d2c 78%);border:3px solid #c9a227;box-shadow:inset 0 0 30px rgba(0,0,0,.45),0 6px 18px rgba(0,0,0,.3)}
+.th-gold .cell{background:radial-gradient(circle at 35% 30%,#fffdf3,#eadfbd);color:#2b2b2b;border:2px solid #c9a227;border-radius:50%;box-shadow:0 2px 5px rgba(0,0,0,.4)}
+.th-gold .cell.marked{background:radial-gradient(circle at 35% 30%,#ff7b7b,#b3121b);color:#fff;border-color:#ffd54a}
+.th-gold .cell.inline{background:radial-gradient(circle at 35% 30%,#fff0a0,#c9a227);color:#3a2a00;border-color:#fff3b0;box-shadow:0 0 12px #ffd54a}
+.th-gold .letter{background:linear-gradient(#ffe27a,#c9a227);color:#3a2a00;border-color:#a8841a;text-shadow:0 1px 0 #fff6c8}
+.th-gold .letter.done{background:#0e4d2c;color:#ffd54a;border-color:#ffd54a;text-shadow:none}
+.th-gold .letter.done::after{background:#ffd54a}
