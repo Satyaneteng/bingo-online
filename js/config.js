@@ -10,7 +10,7 @@
  *   2. Copy your app name (the part before .metered.live) and your API key
  *   3. Remove the two slashes in front of the line below and fill them in
  */
-// window.METERED_TURN = { app: 'your-app-name', key: 'your-api-key' };
+window.METERED_TURN = { app: 'satyabingo', key: '9194c59bc4cc03105c3ceb4760da0094728d' };
 
 /* If you run your own backend (see the /server folder), it creates this file for
  * you automatically. */
