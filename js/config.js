@@ -1,8 +1,16 @@
 /* Game server settings.
  *
  * By default the game uses the free public PeerJS matchmaking server, so there is
- * nothing to change here.
+ * nothing to change for the game itself.
  *
- * If you run your own backend (see the /server folder), it creates this file for
- * you automatically, so the game uses your own server. You do not need to edit it.
+ * VOICE CALLS ON STRICT MOBILE NETWORKS
+ * Most phones can call each other directly. Some mobile networks block that, and
+ * then the call needs a "TURN relay". To turn one on for free:
+ *   1. Sign up at https://www.metered.ca/stun-turn  (free plan)
+ *   2. Copy your app name (the part before .metered.live) and your API key
+ *   3. Remove the two slashes in front of the line below and fill them in
  */
+// window.METERED_TURN = { app: 'your-app-name', key: 'your-api-key' };
+
+/* If you run your own backend (see the /server folder), it creates this file for
+ * you automatically. */
