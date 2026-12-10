@@ -182,7 +182,7 @@
   /* ---------- board themes: a random theme for every new game ---------- */
   var board = document.getElementById('board');
   if (board) {
-    var THEMES = ['classic', 'neon', 'candy', 'gold', 'ocean', 'sakura', 'wood', 'sunset', 'arcade'];
+    var THEMES = ['classic', 'neon', 'candy', 'gold', 'ocean', 'sakura', 'wood', 'sunset', 'arcade', 'unicorn', 'hearts', 'mermaid', 'butterfly', 'princess'];
     var current = '', boardSig = '';
     var pickTheme = function () {
       var choices = THEMES.filter(function (t) { return t !== current; });
