@@ -12,5 +12,12 @@
  */
 window.METERED_TURN = { app: 'satyabingo', key: '9194c59bc4cc03105c3ceb4760da0094728d' };
 
+/* BACKUP RELAY (optional)
+ * If the relay above reaches its free monthly limit or goes down, the game automatically
+ * tries this backup relay, and if there is none it uses direct connections (the earlier call setup).
+ * Fill it in with any other TURN relay's details to have a second relay ready:
+ */
+// window.BINGO_TURN_BACKUP = [{ urls: 'turn:example.com:3478', username: 'user', credential: 'pass' }];
+
 /* If you run your own backend (see the /server folder), it creates this file for
  * you automatically. */
