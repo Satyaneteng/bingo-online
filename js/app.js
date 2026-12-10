@@ -76,7 +76,9 @@ if(mode==='solo'){applySize(+$('size').value);gameNo++;soloNew()}
 else if(mode==='online'&&isHost&&G&&G.status!=='playing'){applySize(+$('size').value);S.size=N;hostBroadcast()}
 };
 // ---------- ONLINE (peer-to-peer; the host's page is the game server) ----------
-const PEER_OPTS=window.PEER_OPTS||{debug:0,config:{iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:global.stun.twilio.com:3478'},{urls:['turn:openrelay.metered.ca:80','turn:openrelay.metered.ca:443','turn:openrelay.metered.ca:443?transport=tcp','turns:openrelay.metered.ca:443?transport=tcp'],username:'openrelayproject',credential:'openrelayproject'}],iceCandidatePoolSize:4}};
+const ICE=[{urls:['stun:stun.l.google.com:19302','stun:stun1.l.google.com:19302']},{urls:'stun:stun.cloudflare.com:3478'},{urls:'stun:global.stun.twilio.com:3478'}].concat(Array.isArray(window.BINGO_TURN)?window.BINGO_TURN:[]);
+const PEER_OPTS=window.PEER_OPTS||{debug:0,config:{iceServers:ICE,iceCandidatePoolSize:4}};
+{const m=window.METERED_TURN;if(m&&m.app&&m.key){PEER_OPTS.config=PEER_OPTS.config||{};const base=PEER_OPTS.config.iceServers||ICE;fetch('https://'+m.app+'.metered.live/api/v1/turn/credentials?apiKey='+encodeURIComponent(m.key)).then(r=>r.json()).then(l=>{if(Array.isArray(l)&&l.length)PEER_OPTS.config.iceServers=base.concat(l)}).catch(()=>{})}}
 let hostAway=false, lastPong=0, pingTimer=null, resuming=false, roomClosed=false, restoreTimer=null, restoreTries=0, needTap=false;
 let peer=null, isHost=false, code='', hostConn=null, G=null, S=null, P=new Map(), boardKey='', claimed='', lastLines=-1, myPid='', leaving=false, retryTimer=null, openTimer=null;
 function newCode(){let s='';const r=new Uint32Array(5);try{crypto.getRandomValues(r)}catch(e){for(let i=0;i<5;i++)r[i]=Math.random()*1e9}for(let i=0;i<5;i++)s+=CODE_CHARS[r[i]%CODE_CHARS.length];return s}
@@ -92,7 +94,7 @@ isHost=true;code=c;leaving=false;roomClosed=false;hostAway=false;
 peer=new Peer(PEER_PREFIX+c,PEER_OPTS);
 clearTimeout(openTimer);openTimer=setTimeout(()=>{if(!peer||!peer.open)homeMsg('Cannot reach the matchmaking server. Check your internet and try again.')},12000);
 peer.on('open',id=>{
-clearTimeout(openTimer);myPid=id;restoreTries=0;
+clearTimeout(openTimer);if(S&&myPid===id){restoreTries=0;return}myPid=id;restoreTries=0;
 if(restore){S=restore.S;P=new Map();restore.players.forEach(p=>P.set(p.tok,Object.assign({conn:null,pid:'',online:false},p)));S.voice=[]}
 else{S={size:N,status:'lobby',order:[],turn:0,calls:[],last:null,winners:null,round:0,voice:[]};P=new Map()}
 const me=P.get(myTok)||{tok:myTok,name:player,joined:Date.now(),lines:0};
@@ -117,13 +119,14 @@ conn.on('close',gone);conn.on('error',gone);
 });
 peer.on('error',e=>{
 if(e.type==='unavailable-id'){
+if(S&&peer&&!peer.destroyed){clearTimeout(brokerTimer);brokerTimer=setTimeout(reconnectBroker,3000);return}
 if(restore){restoreTries++;try{peer.destroy()}catch(x){}
 if(restoreTries>5){restoreTries=0;peer=null;lsSet('bingo-room',null);$('rejoinBtn').hidden=true;homeMsg('Room '+c+' is still open somewhere else (another tab or phone). Close it there, or create a new game.');return}
 homeMsg('Reconnecting your room… ('+restoreTries+'/5)');clearTimeout(restoreTimer);restoreTimer=setTimeout(()=>{if(!leaving)startHost(c,restore)},3000);return}
 peer.destroy();startHost(newCode(),null)}
 else if(e.type==='network'||e.type==='server-error'||e.type==='socket-error')homeMsg('Cannot reach the matchmaking server. Check your internet.');
 });
-peer.on('disconnected',()=>{if(!leaving)try{peer.reconnect()}catch(e){}});
+peer.on('disconnected',reconnectBroker);
 peer.on('call',onIncomingCall);
 }
 function dropConn(conn){const p=conn._tok&&P.get(conn._tok);if(p&&p.conn===conn){p.online=false;p.conn=null;S.voice=S.voice.filter(t=>t!==p.tok);if(S.status==='playing'&&S.order[S.turn%S.order.length]===p.tok)advanceTurn();hostBroadcast()}}
@@ -170,9 +173,9 @@ function startGuest(c,resume){
 isHost=false;code=c;leaving=false;roomClosed=false;hostAway=false;resuming=!!resume;if(resume)enterWaitingUI(c);
 peer=new Peer(undefined,PEER_OPTS);
 clearTimeout(openTimer);openTimer=setTimeout(()=>{if(!peer||!peer.open)homeMsg('Cannot reach the matchmaking server. Check your internet and try again.')},12000);
-peer.on('open',id=>{myPid=id;connectHost(true)});
+peer.on('open',id=>{if(G&&myPid===id&&hostConn&&hostConn.open)return;myPid=id;connectHost(!G)});
 peer.on('call',onIncomingCall);
-peer.on('disconnected',()=>{if(!leaving)try{peer.reconnect()}catch(e){}});
+peer.on('disconnected',reconnectBroker);
 peer.on('error',e=>{
 if(e.type==='peer-unavailable'){
 if(!G&&!resuming){homeMsg('No game found with code '+c+'. Check the code, and make sure the host still has the game page open.');cleanupPeer()}
@@ -206,7 +209,21 @@ roomMsg('⏳ Looking for the host… you will join automatically when the host i
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&hostAway&&!isHost&&!leaving&&!roomClosed&&peer&&!peer.destroyed){clearTimeout(retryTimer);connectHost(false)}});
 function scheduleRetry(){clearTimeout(retryTimer);retryTimer=setTimeout(()=>{if(!leaving&&peer&&!peer.destroyed&&!(hostConn&&hostConn.open))connectHost(false)},3000)}
-function cleanupPeer(){leaving=true;clearTimeout(restoreTimer);restoreTries=0;hostAway=false;resuming=false;clearInterval(pingTimer);clearTimeout(retryTimer);clearTimeout(openTimer);stopVoice(true);try{peer&&peer.destroy()}catch(e){}peer=null;hostConn=null;G=null;S=null;P=new Map()}
+let brokerTimer=null;
+function reconnectBroker(){
+clearTimeout(brokerTimer);if(leaving||!peer||peer.destroyed||!peer.disconnected)return;
+try{peer.reconnect()}catch(e){}
+brokerTimer=setTimeout(reconnectBroker,4000);
+}
+function healthCheck(){
+if(leaving||!peer||peer.destroyed)return;
+if(peer.disconnected)reconnectBroker();
+if(!isHost&&G&&!(hostConn&&hostConn.open)&&!roomClosed){clearTimeout(retryTimer);connectHost(false)}
+try{syncVoice()}catch(e){}
+}
+window.addEventListener('online',()=>setTimeout(healthCheck,800));
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(healthCheck,300)});
+function cleanupPeer(){clearTimeout(brokerTimer);leaving=true;clearTimeout(restoreTimer);restoreTries=0;hostAway=false;resuming=false;clearInterval(pingTimer);clearTimeout(retryTimer);clearTimeout(openTimer);stopVoice(true);try{peer&&peer.destroy()}catch(e){}peer=null;hostConn=null;G=null;S=null;P=new Map()}
 // --- UI entry / exit ---
 function enterRoomUI(){
 $('codeShow').textContent=code;setMode('online');show('online');
