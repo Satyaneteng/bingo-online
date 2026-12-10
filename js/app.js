@@ -78,11 +78,23 @@ else if(mode==='online'&&isHost&&G&&G.status!=='playing'){applySize(+$('size').v
 // ---------- ONLINE (peer-to-peer; the host's page is the game server) ----------
 const ICE=[{urls:['stun:stun.l.google.com:19302','stun:stun1.l.google.com:19302']},{urls:'stun:stun.cloudflare.com:3478'},{urls:'stun:global.stun.twilio.com:3478'}].concat(Array.isArray(window.BINGO_TURN)?window.BINGO_TURN:[]);
 const PEER_OPTS=window.PEER_OPTS||{debug:0,config:{iceServers:ICE,iceCandidatePoolSize:4}};
-{const m=window.METERED_TURN;if(m&&m.app&&m.key){PEER_OPTS.config=PEER_OPTS.config||{};const base=PEER_OPTS.config.iceServers||ICE;
-/* relay (TURN) for strict mobile networks: use the saved copy at once, then refresh it */
-try{const c=JSON.parse(localStorage.getItem('bingo-turn')||'null');if(c&&Array.isArray(c.l)&&Date.now()-c.ts<6*3600e3)PEER_OPTS.config.iceServers=base.concat(c.l)}catch(e){}
-const get=n=>fetch('https://'+m.app+'.metered.live/api/v1/turn/credentials?apiKey='+encodeURIComponent(m.key)).then(r=>r.json()).then(l=>{if(Array.isArray(l)&&l.length){PEER_OPTS.config.iceServers=base.concat(l);try{localStorage.setItem('bingo-turn',JSON.stringify({ts:Date.now(),l}))}catch(e){}}}).catch(()=>{if(n<3)setTimeout(()=>get(n+1),4000)});
-get(0)}}
+/* ---- relay (TURN) with automatic fallback ----
+ main relay (Metered) -> backup relay (window.BINGO_TURN_BACKUP, optional) -> direct only (previous flow).
+ Each relay is tested before use, so a relay that hit its monthly limit or is down is simply skipped. */
+window.__relay='direct';
+{const m=window.METERED_TURN;PEER_OPTS.config=PEER_OPTS.config||{};const base=PEER_OPTS.config.iceServers||ICE;
+const relayWorks=l=>new Promise(res=>{let pc,t,ok=false;const done=()=>{clearTimeout(t);try{pc&&pc.close()}catch(e){}res(ok)};
+try{pc=new RTCPeerConnection({iceServers:l,iceTransportPolicy:'relay'});pc.onicecandidate=e=>{if(e.candidate&&/ typ relay /.test(e.candidate.candidate)){ok=true;done()}};pc.createDataChannel('t');pc.createOffer().then(o=>pc.setLocalDescription(o)).catch(done);t=setTimeout(done,5000)}catch(e){done()}});
+const use=(l,name)=>{PEER_OPTS.config.iceServers=l?base.concat(l):base;window.__relay=name};
+const backup=()=>{try{localStorage.removeItem('bingo-turn')}catch(e){}const b=window.BINGO_TURN_BACKUP;if(Array.isArray(b)&&b.length)return relayWorks(b).then(ok=>use(ok?b:null,ok?'backup':'direct'));use(null,'direct');return Promise.resolve()};
+const check=()=>{
+if(!(m&&m.app&&m.key))return backup();
+return fetch('https://'+m.app+'.metered.live/api/v1/turn/credentials?apiKey='+encodeURIComponent(m.key)).then(r=>r.ok?r.json():null).catch(()=>null)
+.then(l=>Array.isArray(l)&&l.length?relayWorks(l).then(ok=>{if(ok){use(l,'main');try{localStorage.setItem('bingo-turn',JSON.stringify({ts:Date.now(),l}))}catch(e){}}else return backup()}):backup());
+};
+/* use the last known-good relay at once (no waiting), then confirm it in the background */
+try{const c=JSON.parse(localStorage.getItem('bingo-turn')||'null');if(c&&Array.isArray(c.l)&&Date.now()-c.ts<6*3600e3)use(c.l,'main')}catch(e){}
+check();setInterval(check,20*60*1000);}
 let hostAway=false, lastPong=0, pingTimer=null, resuming=false, roomClosed=false, restoreTimer=null, restoreTries=0, needTap=false;
 let peer=null, isHost=false, code='', hostConn=null, G=null, S=null, P=new Map(), boardKey='', claimed='', lastLines=-1, myPid='', leaving=false, retryTimer=null, openTimer=null;
 function newCode(){let s='';const r=new Uint32Array(5);try{crypto.getRandomValues(r)}catch(e){for(let i=0;i<5;i++)r[i]=Math.random()*1e9}for(let i=0;i<5;i++)s+=CODE_CHARS[r[i]%CODE_CHARS.length];return s}
