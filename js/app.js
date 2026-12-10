@@ -78,7 +78,11 @@ else if(mode==='online'&&isHost&&G&&G.status!=='playing'){applySize(+$('size').v
 // ---------- ONLINE (peer-to-peer; the host's page is the game server) ----------
 const ICE=[{urls:['stun:stun.l.google.com:19302','stun:stun1.l.google.com:19302']},{urls:'stun:stun.cloudflare.com:3478'},{urls:'stun:global.stun.twilio.com:3478'}].concat(Array.isArray(window.BINGO_TURN)?window.BINGO_TURN:[]);
 const PEER_OPTS=window.PEER_OPTS||{debug:0,config:{iceServers:ICE,iceCandidatePoolSize:4}};
-{const m=window.METERED_TURN;if(m&&m.app&&m.key){PEER_OPTS.config=PEER_OPTS.config||{};const base=PEER_OPTS.config.iceServers||ICE;fetch('https://'+m.app+'.metered.live/api/v1/turn/credentials?apiKey='+encodeURIComponent(m.key)).then(r=>r.json()).then(l=>{if(Array.isArray(l)&&l.length)PEER_OPTS.config.iceServers=base.concat(l)}).catch(()=>{})}}
+{const m=window.METERED_TURN;if(m&&m.app&&m.key){PEER_OPTS.config=PEER_OPTS.config||{};const base=PEER_OPTS.config.iceServers||ICE;
+/* relay (TURN) for strict mobile networks: use the saved copy at once, then refresh it */
+try{const c=JSON.parse(localStorage.getItem('bingo-turn')||'null');if(c&&Array.isArray(c.l)&&Date.now()-c.ts<6*3600e3)PEER_OPTS.config.iceServers=base.concat(c.l)}catch(e){}
+const get=n=>fetch('https://'+m.app+'.metered.live/api/v1/turn/credentials?apiKey='+encodeURIComponent(m.key)).then(r=>r.json()).then(l=>{if(Array.isArray(l)&&l.length){PEER_OPTS.config.iceServers=base.concat(l);try{localStorage.setItem('bingo-turn',JSON.stringify({ts:Date.now(),l}))}catch(e){}}}).catch(()=>{if(n<3)setTimeout(()=>get(n+1),4000)});
+get(0)}}
 let hostAway=false, lastPong=0, pingTimer=null, resuming=false, roomClosed=false, restoreTimer=null, restoreTries=0, needTap=false;
 let peer=null, isHost=false, code='', hostConn=null, G=null, S=null, P=new Map(), boardKey='', claimed='', lastLines=-1, myPid='', leaving=false, retryTimer=null, openTimer=null;
 function newCode(){let s='';const r=new Uint32Array(5);try{crypto.getRandomValues(r)}catch(e){for(let i=0;i<5;i++)r[i]=Math.random()*1e9}for(let i=0;i<5;i++)s+=CODE_CHARS[r[i]%CODE_CHARS.length];return s}
@@ -366,7 +370,7 @@ let dropT=null,giveUp=null,dead=false;
 const end=()=>{if(dead)return;dead=true;clearTimeout(giveUp);clearTimeout(dropT);if(calls[call.peer]===call)delete calls[call.peer];const a=document.getElementById('a_'+call.peer);if(a)a.remove();delete meters[call.peer];callStatus()};
 const kill=()=>{try{call.close()}catch(e){}end()};
 call._end=kill;
-const ok=()=>{if(dead)return;clearTimeout(dropT);if(!call._ok){call._ok=true;clearTimeout(giveUp)}callStatus()};
+const ok=()=>{if(dead)return;clearTimeout(dropT);if(!call._ok){call._ok=true;clearTimeout(giveUp);capBitrate(call)}callStatus()};
 giveUp=setTimeout(()=>{if(!call._ok)kill()},20000);
 const watchIce=pc=>{pc.addEventListener('iceconnectionstatechange',()=>{const s=pc.iceConnectionState;
 if(s==='connected'||s==='completed')ok();
@@ -382,6 +386,8 @@ a.srcObject=s;if(a.play)a.play().catch(()=>{needTap=true;callStatus();document.a
 call.on('close',end);call.on('error',end);
 callStatus();
 }
+function capBitrate(call){/* voice-quality cap: keeps group calls smooth on slow mobile data */
+try{const pc=call.peerConnection;if(!pc||!pc.getSenders)return;pc.getSenders().forEach(s=>{if(!s.track||s.track.kind!=='audio'||!s.getParameters)return;const p=s.getParameters();if(!p.encodings||!p.encodings.length)p.encodings=[{}];p.encodings[0].maxBitrate=32000;s.setParameters(p).catch(()=>{})})}catch(e){}}
 function nameOfPid(pid){const p=G&&G.players.find(x=>x.pid===pid);return p&&p.name||'a friend'}
 function callStatus(){
 if(!G||mode!=='online')return;const note=$('chatNote');
