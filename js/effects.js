@@ -179,25 +179,22 @@
     if (note) obs.observe(note, o);
     syncFab();
   }
-  /* ---------- board themes (saved per phone) ---------- */
-  var letters = document.getElementById('letters');
-  if (letters) {
-    var THEMES = [['classic', 'Classic', '#e4572e'], ['neon', 'Neon', '#ff2e97'], ['candy', 'Candy', '#ff8fc1'], ['gold', 'Casino', '#1f7a4a']];
-    var ICONS = { classic: '\uD83C\uDFB1', neon: '\uD83C\uDF0C', candy: '\uD83C\uDF6C', gold: '\uD83C\uDFB0' };
-    var bar = document.createElement('div'); bar.className = 'themebar'; bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'Board theme');
-    var setTheme = function (name) {
-      THEMES.forEach(function (t) { document.body.classList.toggle('th-' + t[0], t[0] === name && name !== 'classic'); });
-      [].forEach.call(bar.children, function (b) { b.classList.toggle('on', b.dataset.t === name); b.setAttribute('aria-pressed', b.dataset.t === name); });
-      try { localStorage.setItem('bingo-theme', name); } catch (e) {}
+  /* ---------- board themes: a random theme for every new game ---------- */
+  var board = document.getElementById('board');
+  if (board) {
+    var THEMES = ['classic', 'neon', 'candy', 'gold', 'ocean', 'sakura', 'wood', 'sunset', 'arcade'];
+    var current = '', boardSig = '';
+    var pickTheme = function () {
+      var choices = THEMES.filter(function (t) { return t !== current; });
+      current = choices[Math.floor(Math.random() * choices.length)];
+      THEMES.forEach(function (t) { document.body.classList.toggle('th-' + t, t === current && t !== 'classic'); });
     };
-    THEMES.forEach(function (t) {
-      var b = document.createElement('button'); b.type = 'button'; b.dataset.t = t[0];
-      b.appendChild(document.createTextNode(ICONS[t[0]] + ' ' + t[1]));
-      b.onclick = function () { setTheme(t[0]); };
-      bar.appendChild(b);
-    });
-    letters.parentNode.insertBefore(bar, letters);
-    var saved = 'classic'; try { saved = localStorage.getItem('bingo-theme') || 'classic'; } catch (e) {}
-    setTheme(THEMES.some(function (t) { return t[0] === saved; }) ? saved : 'classic');
+    /* a new game = the numbers on the board change (marking numbers does not change them) */
+    new MutationObserver(function () {
+      var cells = board.querySelectorAll('.cell'), sig = '';
+      for (var c = 0; c < cells.length; c++) sig += cells[c].textContent + ',';
+      if (sig && sig !== boardSig) { if (boardSig) pickTheme(); boardSig = sig; }
+    }).observe(board, { childList: true });
+    pickTheme();
   }
 })();
