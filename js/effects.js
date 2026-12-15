@@ -122,7 +122,7 @@
     for (k = 0; k < 140; k++) parts.push({
       x: W / 2 + (Math.random() - .5) * W * .3, y: H * .35,
       vx: (Math.random() - .5) * 12, vy: -Math.random() * 11 - 3,
-      r: 4 + Math.random() * 5, c: COLORS[k % COLORS.length], a: Math.random() * 6, va: (Math.random() - .5) * .4
+      r: 4 + Math.random() * 5, c: (k % 3 ? (getComputedStyle(document.body).getPropertyValue(k % 2 ? '--fx1' : '--fx2').trim() || COLORS[k % COLORS.length]) : COLORS[k % COLORS.length]), a: Math.random() * 6, va: (Math.random() - .5) * .4
     });
     var t0 = performance.now();
     (function frame(t) {
@@ -139,7 +139,7 @@
     var wasShown = false;
     new MutationObserver(function () {
       var txt = win.hidden ? '' : win.textContent, shown = /You won/.test(txt), other = !shown && /BINGO/.test(txt);
-      if (shown && wasShown !== 'me') { confetti(); fanfare(); }
+      if (shown && wasShown !== 'me') { confetti(); fanfare(); if (window.bingoWinFx) window.bingoWinFx(); }
       else if (other && wasShown !== 'other') chime();
       wasShown = shown ? 'me' : other ? 'other' : false;
     }).observe(win, { attributes: true, childList: true, characterData: true, subtree: true });
@@ -351,11 +351,93 @@
       var L = document.querySelectorAll('#letters .letter, .letters .letter')[i]; if (!L || reduce) return;
       L.classList.remove('lpop'); void L.offsetWidth; L.classList.add('lpop'); setTimeout(function () { L.classList.remove('lpop'); }, 900);
     };
+    /* ---------- more effects: tap ripple, line label + board shine, letter burst, win finale ---------- */
+    var fxColor = function (v, d) { return getComputedStyle(document.body).getPropertyValue(v).trim() || d; };
+    var burst = function (host, x, y, n, spread, size) {
+      var sh = window.__fxShape || 'sparkle', i1 = shapeUri(sh, fxColor('--fx1', '#ff5fa2')), i2 = shapeUri(sh, fxColor('--fx2', '#ffd166'));
+      for (var p = 0; p < n; p++) {
+        var a = (p / n) * Math.PI * 2 + Math.random() * 0.5, r = spread * (0.6 + Math.random() * 0.6), s = document.createElement('i');
+        s.className = 'lnpart';
+        s.style.cssText = 'left:' + x + 'px;top:' + y + 'px;width:' + size + 'px;height:' + size + 'px;margin:' + (-size / 2) + 'px 0 0 ' + (-size / 2) + 'px;background-image:' + (p % 2 ? i2 : i1) + ';--dx:' + (Math.cos(a) * r).toFixed(1) + 'px;--dy:' + (Math.sin(a) * r).toFixed(1) + 'px;--rot:' + Math.round((Math.random() - 0.5) * 360) + 'deg;animation-delay:' + (p * 12) + 'ms';
+        host.appendChild(s); (function (el) { setTimeout(function () { el.remove(); }, 1400); })(s);
+      }
+    };
+    var centerIn = function (host, el) { var h = host.getBoundingClientRect(), r = el.getBoundingClientRect(); return [r.left - h.left + r.width / 2, r.top - h.top + r.height / 2, r.width]; };
+    /* every newly crossed number: a ripple ring + a tiny spark */
+    window.bingoMarkFx = function (i) {
+      if (reduce) return; var c = board.querySelectorAll('.cell')[i]; if (!c) return;
+      var p = centerIn(board, c), ring = document.createElement('i'); ring.className = 'mkring';
+      ring.style.cssText = 'left:' + p[0] + 'px;top:' + p[1] + 'px;width:' + p[2] + 'px;height:' + p[2] + 'px';
+      board.appendChild(ring); setTimeout(function () { ring.remove(); }, 700);
+      burst(board, p[0], p[1], 4, p[2] * 0.9, 9);
+    };
+    /* line complete: on top of the sweep, the board bumps, a shine passes over it and a "LINE 2!" badge pops */
+    var baseLine = window.bingoLineFx;
+    window.bingoLineFx = function (idxs, count) {
+      baseLine(idxs);
+      if (reduce) return;
+      board.classList.remove('bump', 'shine'); void board.offsetWidth; board.classList.add('bump', 'shine');
+      setTimeout(function () { board.classList.remove('bump', 'shine'); }, 1300);
+      var cells = board.querySelectorAll('.cell'), mid = cells[idxs[Math.floor(idxs.length / 2)]]; if (!mid || !count) return;
+      var p = centerIn(board, mid), lab = document.createElement('div'); lab.className = 'lnlabel';
+      lab.textContent = count >= 5 ? 'BINGO!' : 'LINE ' + count + '!';
+      lab.style.left = Math.max(60, Math.min(board.clientWidth - 60, p[0])) + 'px'; lab.style.top = p[1] + 'px';
+      board.appendChild(lab); setTimeout(function () { lab.remove(); }, 1600);
+    };
+    /* letter lights up: pop + a burst of theme shapes from the letter */
+    var baseLetter = window.bingoLetterFx;
+    window.bingoLetterFx = function (i) {
+      baseLetter(i);
+      var Ls = document.getElementById('letters'), L = Ls && Ls.children[i]; if (!L || reduce) return;
+      var p = centerIn(Ls, L); burst(Ls, p[0], p[1], 8, p[2] * 0.9, 12);
+    };
+    /* my BINGO: the whole board does a wave, a big BINGO! zooms in and shapes burst from the centre */
+    window.bingoWinFx = function () {
+      if (reduce) return;
+      var cells = board.querySelectorAll('.cell'), n = Math.round(Math.sqrt(cells.length)) || 5;
+      for (var i = 0; i < cells.length; i++) cells[i].style.setProperty('--d', ((i % n) + Math.floor(i / n)) * 45 + 'ms');
+      board.classList.remove('winwave'); void board.offsetWidth; board.classList.add('winwave');
+      setTimeout(function () { board.classList.remove('winwave'); }, 2600);
+      var big = document.createElement('div'); big.className = 'bigbingo'; big.textContent = 'BINGO!';
+      board.appendChild(big); setTimeout(function () { big.remove(); }, 2600);
+      burst(board, board.clientWidth / 2, board.clientHeight / 2, 22, Math.min(board.clientWidth, board.clientHeight) * 0.6, 18);
+    };
+    /* ---------- winner show: everyone sees who won. Single winner and tie get different animations ---------- */
+    var wEl = null, wTimer = 0;
+    var closeWin = function () { clearTimeout(wTimer); if (wEl) { var e = wEl; wEl = null; e.classList.add('out'); setTimeout(function () { e.remove(); }, 350); } };
+    var nameHTML = function (n) { return '<span class="wname">' + Array.from(String(n)).map(function (ch, k) { return '<b style="--i:' + k + '">' + (ch === ' ' ? '&nbsp;' : ch.replace(/[<>&]/g, '')) + '</b>'; }).join('') + '</span>'; };
+    var esc2 = function (t) { return String(t).replace(/[<>&"]/g, function (c) { return { '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]; }); };
+    window.bingoCloseWin = function () { closeWin(); };
+    window.bingoWinnerShow = function (o) {
+      closeWin();
+      var gold = shapeUri('crown', '#ffc928').replace(/"/g, "'"), w = (o.names && o.names[0]) || '', tie = o.also && o.also.length;
+      var box = document.createElement('div'); box.className = 'wshow' + (tie ? ' tie' : '') + (reduce ? ' still' : '');
+      var card = '<div class="wrays"></div><div class="wcard">';
+      if (!tie) {
+        card += '<div class="wcrown" style="background-image:' + gold + '"></div>' + nameHTML(w) +
+          '<div class="wsub">' + (o.me ? (o.solo ? 'BINGO! You did it!' : 'YOU WON!') : 'WINS THE ROUND!') + '</div>';
+      } else {
+        var all = [w].concat(o.also);
+        card += '<div class="wtie">TIE!</div><div class="wrow">' + all.map(function (n, k) {
+          return '<div class="wchip ' + (k === 0 ? 'champ' : 'also') + '" style="--k:' + k + ';--from:' + (k % 2 ? '120%' : '-120%') + '"><i class="wcrown2" style="background-image:' + gold + '"></i>' + esc2(n) + '<em>also BINGO</em></div>' + (k < all.length - 1 ? '<div class="wvs">VS</div>' : '');
+        }).join('') + '</div><div class="wrule">' + esc2(w) + (o.why === 'caller' ? ' called the winning number' : ' was next in turn after the caller') + '</div>' +
+          '<div class="wsub late">' + (o.me ? 'YOU WIN THE TIE-BREAK!' : esc2(w) + ' WINS!') + '</div>';
+      }
+      box.innerHTML = card + '<div class="wtap">tap to close</div></div>';
+      box.querySelector('.wcard').addEventListener('click', closeWin);
+      document.body.appendChild(box); wEl = box;
+      if (!reduce) {
+        var c = box.querySelector('.wcard');
+        setTimeout(function () { if (wEl === box) burst(box, innerWidth / 2, innerHeight / 2, tie ? 16 : 24, Math.min(innerWidth, 420) * 0.5, 20); }, tie ? 2300 : 600);
+        if (tie) setTimeout(function () { if (wEl === box) burst(box, innerWidth / 2, innerHeight / 2 - 20, 10, 90, 14); }, 950);
+      }
+      wTimer = setTimeout(closeWin, tie ? 7500 : 5500);
+    };
     /* a new game = the numbers on the board change (marking numbers does not change them) */
     new MutationObserver(function () {
       var cells = board.querySelectorAll('.cell'), sig = '';
       for (var c = 0; c < cells.length; c++) sig += cells[c].textContent + ',';
-      if (sig && sig !== boardSig) { boardSig = sig; pickTheme(); }
+      if (sig && sig !== boardSig) { boardSig = sig; pickTheme(); if (window.bingoCloseWin) window.bingoCloseWin(); }
     }).observe(board, { childList: true });
     pickTheme();
   }
