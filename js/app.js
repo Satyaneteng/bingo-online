@@ -82,6 +82,7 @@ $('homeBtn').onclick=()=>{show('home');$('title').textContent='Bingo 1–25'};
 $('size').onchange=()=>{
 if(mode==='solo'){applySize(+$('size').value);gameNo++;soloNew()}
 else if(mode==='online'&&isHost&&G&&G.status!=='playing'){applySize(+$('size').value);S.size=N;hostBroadcast()}
+else if(mode==='online'&&srvMode&&G&&G.host===myTok&&G.status!=='playing'){applySize(+$('size').value);send({t:'size',n:N})}
 };
 // ---------- ONLINE (peer-to-peer; the host's page is the game server) ----------
 const ICE=[{urls:['stun:stun.l.google.com:19302','stun:stun1.l.google.com:19302']},{urls:'stun:stun.cloudflare.com:3478'},{urls:'stun:global.stun.twilio.com:3478'}].concat(Array.isArray(window.BINGO_TURN)?window.BINGO_TURN:[]);
@@ -103,6 +104,18 @@ return fetch('https://'+m.app+'.metered.live/api/v1/turn/credentials?apiKey='+en
 /* use the last known-good relay at once (no waiting), then confirm it in the background */
 try{const c=JSON.parse(localStorage.getItem('bingo-turn')||'null');if(c&&Array.isArray(c.l)&&Date.now()-c.ts<6*3600e3)use(c.l,'main')}catch(e){}
 check();every(20*60*1000,check);}
+/* ---- Cloudflare game server: set window.BINGO_SERVER in js/config.js. Empty = phone-to-phone mode only. ---- */
+const SRV=String(window.BINGO_SERVER||'').replace(/\/+$/,'');
+let srvMode=false, srvCreate=false;
+function ServerConn(c){const h={},ws=new WebSocket(SRV.replace(/^http/,'ws')+'/room/'+c);
+const me={open:false,peer:'server',on(ev,f){(h[ev]=h[ev]||[]).push(f)},send(m){if(ws.readyState===1)ws.send(JSON.stringify(m))},close(){try{ws.close()}catch(e){}}};
+const emit=(ev,a)=>(h[ev]||[]).forEach(f=>{try{f(a)}catch(e){console.error(e)}});
+let shut=false;const end=()=>{if(shut)return;shut=true;me.open=false;emit('close')};
+ws.onopen=()=>{me.open=true;me._was=true;emit('open')};ws.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch(x){return}emit('data',m)};ws.onclose=e=>{me.code=e.code;end()};ws.onerror=end;return me}
+const canConnect=()=>srvMode?!leaving:!!(peer&&!peer.destroyed);
+const awayText=()=>srvMode?'📶 Connection lost — reconnecting…':'⏳ Host is away — waiting for the host to come back…';
+function srvFallback(){const c=code,mk=srvCreate,res=resuming;cleanupPeer();srvMode=false;srvCreate=false;
+if(mk){homeMsg('Creating room…');startHost(newCode(),null)}else{homeMsg('Joining '+c+'…');startGuest(c,res,true)}}
 let sentBoard='',pendIdx=-1,pendKey='',turnDeadline=0;
 function tickTurn(){const tb=$('turnBar');if(!tb||!G||mode!=='online')return;const base=tb.dataset.base||tb.textContent;if(turnDeadline&&G.status==='playing'&&!hostAway){const s=Math.max(0,Math.ceil((turnDeadline-Date.now())/1000));const tx=base+' · ⏱ '+s+'s';if(tb.textContent!==tx)tb.textContent=tx;tb.classList.toggle('urgent',s<=5)}else{tb.classList.remove('urgent')}}
 every(1000,tickTurn);
@@ -194,6 +207,7 @@ const n=S.order.length;if(!n)return;S.turn++;
 for(let i=0;i<n;i++){const p=P.get(S.order[S.turn%n]);if(p&&p.online&&!p.left)return;S.turn++}
 }
 function removePlayer(tok){
+if(srvMode){send({t:'kick',tok});return}
 if(!isHost||!S||tok===myTok)return;const p=P.get(tok);if(!p||p.online)return;
 const n=S.order.length, idx=S.order.indexOf(tok), cu=n?S.order[S.turn%n]:null;
 p.left=true;p.conn=null;S.voice=S.voice.filter(t=>t!==tok);
@@ -222,20 +236,24 @@ else if(m.t==='leave'){p.left=true;p.online=false;p.conn=null;S.voice=S.voice.fi
 }
 function relay(msg,exceptTok){P.forEach(p=>{if(p.tok!==exceptTok&&p.tok!==myTok&&p.conn&&p.conn.open)try{p.conn.send(msg)}catch(e){}});if(exceptTok!==myTok)onChatMsg(msg)}
 function startRound(){
+if(srvMode){send({t:'start',size:N});return}
 if(!isHost)return;
 const live=[...P.values()].filter(p=>p.online&&!p.left).sort((a,b)=>a.joined-b.joined);if(live.length<2)return;
 P.forEach(p=>p.lines=0);
 S.order=live.map(p=>p.tok);S.turn=Math.floor(Math.random()*S.order.length);S.calls=[];S.tie=null;S.winners=null;S.last=null;S.status='playing';S.round++;S.size=N;hostBroadcast();
 }
 // --- guest side ---
-function startGuest(c,resume){
-isHost=false;code=c;leaving=false;roomClosed=false;hostAway=false;resuming=!!resume;if(resume)enterWaitingUI(c);
-peer=new Peer(undefined,PEER_OPTS);
-clearTimeout(openTimer);openTimer=setTimeout(()=>{if(!peer||!peer.open)homeMsg('Cannot reach the matchmaking server. Check your internet and try again.')},12000);
-peer.on('open',id=>{if(G&&myPid===id&&hostConn&&hostConn.open)return;myPid=id;connectHost(!G)});
+function startGuest(c,resume,p2p){
+isHost=false;code=c;leaving=false;roomClosed=false;hostAway=false;resuming=!!resume;srvMode=!!SRV&&!p2p;if(resume)enterWaitingUI(c);
+try{peer=new Peer(undefined,PEER_OPTS)}catch(e){peer=null;if(!srvMode)throw e}
+if(!srvMode){clearTimeout(openTimer);openTimer=setTimeout(()=>{if(!peer||!peer.open)homeMsg('Cannot reach the matchmaking server. Check your internet and try again.')},12000)}
+if(srvMode)connectHost(true);
+if(!peer)return;
+peer.on('open',id=>{if(srvMode){myPid=id;if(hostConn&&hostConn.open)hostConn.send({t:'pid',pid:id});return}if(G&&myPid===id&&hostConn&&hostConn.open)return;myPid=id;connectHost(!G)});
 peer.on('call',onIncomingCall);
 peer.on('disconnected',reconnectBroker);
 peer.on('error',e=>{
+if(srvMode)return; /* with the game server, the matchmaking server is only needed for calls */
 if(e.type==='peer-unavailable'){
 if(!G&&!resuming){homeMsg('No game found with code '+c+'. Check the code, and make sure the host still has the game page open.');cleanupPeer()}
 else markHostAway();
@@ -243,28 +261,36 @@ else markHostAway();
 });
 }
 function connectHost(first,tries){
-if(leaving||!peer||peer.destroyed)return;tries=tries||0;
-const conn=peer.connect(PEER_PREFIX+code,{reliable:true});hostConn=conn;
+if(leaving||!canConnect())return;tries=tries||0;
+const conn=srvMode?ServerConn(code):peer.connect(PEER_PREFIX+code,{reliable:true});hostConn=conn;
 /* join watchdog: a link that never opens (blocked network path, lost handshake) is retried with a fresh one */
 const wd=setTimeout(()=>{if(conn!==hostConn||conn.open||leaving)return;hostConn=null;try{conn.close()}catch(e){}
+if(srvMode&&!G&&!resuming){srvFallback();return}
 if(tries<6){if(!G)homeMsg('Still connecting to '+code+'… (try '+(tries+2)+')');connectHost(first,tries+1)}
 else if(!G)homeMsg('Could not reach room '+code+'. Check the code and your internet, then tap Join again.');else markHostAway()},8000);
-conn.on('open',()=>{clearTimeout(wd);clearTimeout(retryTimer);lastPong=Date.now();pingTimer=1;conn.send({t:'join',tok:myTok,name:player,pid:myPid});lsSet('bingo-room',{code,host:false,ts:Date.now()})});
+conn.on('open',()=>{clearTimeout(wd);clearTimeout(retryTimer);lastPong=Date.now();pingTimer=1;conn.send({t:'join',tok:myTok,name:player,pid:myPid,create:srvMode&&srvCreate,size:N});lsSet('bingo-room',{code,host:false,srv:srvMode,ts:Date.now()})});
 conn.on('data',m=>{
 lastPong=Date.now();
-if(m.t==='state'){const firstState=!G;if(m.s.status==='closed'){roomClosed=true;lsSet('bingo-room',null)}else if(hostAway){hostAway=false;sysMsg('Host is back — game resumed');G=null}applyState(m.s);if(firstState&&m.s.status!=='closed')enterRoomUI()}
+if(m.t==='state'){const firstState=!G;srvCreate=false;if(m.s.status==='closed'){roomClosed=true;lsSet('bingo-room',null)}else if(hostAway){hostAway=false;sysMsg(srvMode?'📶 Reconnected — game continues':'Host is back — game resumed');G=null}applyState(m.s);if(firstState&&m.s.status!=='closed')enterRoomUI()}
 else if(m.t==='pong'){if(m.q&&(!G||G.seq!==m.q)&&!roomClosed){try{conn.send({t:'sync'})}catch(e){}}}
 else if(m.t==='chat'||m.t==='vm')onChatMsg(m);
+else if(m.t==='sys')sysMsg(String(m.text||''));
+else if(m.t==='nf'){clearTimeout(wd);hostConn=null;if(!G&&!resuming){const c=code;cleanupPeer();homeMsg('Joining '+c+'…');startGuest(c,false,true)}else{roomClosed=true;lsSet('bingo-room',null);$('rejoinBtn').hidden=true;roomMsg('This room has ended. Create a new game.')}}
+else if(m.t==='taken'){clearTimeout(wd);hostConn=null;cleanupPeer();srvCreate=true;startGuest(newCode(),false)}
 });
-const lost=()=>{if(leaving||roomClosed||conn!==hostConn)return;if(G||resuming)markHostAway();else if(!first)scheduleRetry()};
+const lost=()=>{if(leaving||roomClosed||conn!==hostConn)return;
+if(srvMode&&conn.code===4000){cleanupPeer();mode='';show('home');$('title').textContent='Bingo 1–25';homeMsg('This game was opened in another tab or phone, so it was closed here.');return}
+if(srvMode&&!G&&!resuming&&!conn._was){clearTimeout(wd);hostConn=null;srvFallback();return}if(G||resuming)markHostAway();else if(!first)scheduleRetry()};
 conn.on('close',lost);conn.on('error',lost);
 }
 every(3000,()=>{if(pingTimer)pingHost()});
+/* server mode safety net: during play, check every 6 s that this phone has the latest game */
+every(6000,()=>{if(srvMode&&G&&G.status==='playing'&&hostConn&&hostConn.open&&!hostAway)try{hostConn.send({t:'chk',q:G.seq})}catch(e){}});
 function pingHost(){if(leaving||isHost||roomClosed||hostAway)return;if(hostConn&&hostConn.open){try{hostConn.send({t:'ping'})}catch(e){}if(Date.now()-lastPong>14000){try{hostConn.close()}catch(e){}markHostAway()}}}
 function markHostAway(){
 if(leaving||isHost||roomClosed)return;
-if(G){if(!hostAway){hostAway=true;sysMsg('Host is away — waiting for the host to come back…')}onlineRender()}
-else{hostAway=true;roomMsg('⏳ Looking for the host… you will join automatically when the host is back.')}
+if(G){if(!hostAway){hostAway=true;sysMsg(srvMode?'📶 Connection lost — reconnecting…':'Host is away — waiting for the host to come back…')}onlineRender()}
+else{hostAway=true;roomMsg(srvMode?'📶 Connecting to the room…':'⏳ Looking for the host… you will join automatically when the host is back.')}
 scheduleRetry();
 }
 function enterWaitingUI(c){
@@ -272,8 +298,8 @@ $('codeShow').textContent=c;setMode('online');show('online');$('game').hidden=tr
 $('msgs').textContent='';sysMsg('Looking for the host…');
 roomMsg('⏳ Looking for the host… you will join automatically when the host is back.');
 }
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&hostAway&&!isHost&&!leaving&&!roomClosed&&peer&&!peer.destroyed){clearTimeout(retryTimer);connectHost(false)}});
-function scheduleRetry(){clearTimeout(retryTimer);retryTimer=setTimeout(()=>{if(!leaving&&peer&&!peer.destroyed&&!(hostConn&&hostConn.open))connectHost(false)},3000)}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&hostAway&&!isHost&&!leaving&&!roomClosed&&canConnect()){clearTimeout(retryTimer);connectHost(false)}});
+function scheduleRetry(){clearTimeout(retryTimer);retryTimer=setTimeout(()=>{if(!leaving&&canConnect()&&!(hostConn&&hostConn.open))connectHost(false)},3000)}
 let brokerTimer=null;
 function reconnectBroker(){
 clearTimeout(brokerTimer);if(leaving||!peer||peer.destroyed||!peer.disconnected)return;
@@ -281,14 +307,14 @@ try{peer.reconnect()}catch(e){}
 brokerTimer=setTimeout(reconnectBroker,4000);
 }
 function healthCheck(){
-if(leaving||!peer||peer.destroyed)return;
-if(peer.disconnected)reconnectBroker();
-if(!isHost&&G&&!(hostConn&&hostConn.open)&&!roomClosed){clearTimeout(retryTimer);connectHost(false)}
+if(leaving)return;
+if(peer&&!peer.destroyed&&peer.disconnected)reconnectBroker();
+if(!isHost&&G&&!(hostConn&&hostConn.open)&&!roomClosed&&canConnect()){clearTimeout(retryTimer);connectHost(false)}
 try{syncVoice()}catch(e){}
 }
 window.addEventListener('online',()=>setTimeout(healthCheck,800));
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(healthCheck,300)});
-function cleanupPeer(){clearTimeout(brokerTimer);leaving=true;clearTimeout(restoreTimer);restoreTries=0;hostAway=false;resuming=false;pingTimer=null;clearTimeout(retryTimer);clearTimeout(openTimer);stopVoice(true);try{peer&&peer.destroy()}catch(e){}peer=null;hostConn=null;G=null;S=null;P=new Map()}
+function cleanupPeer(){clearTimeout(brokerTimer);leaving=true;clearTimeout(restoreTimer);restoreTries=0;hostAway=false;resuming=false;pingTimer=null;clearTimeout(retryTimer);clearTimeout(openTimer);stopVoice(true);try{hostConn&&hostConn.close&&hostConn.close()}catch(e){}try{peer&&peer.destroy()}catch(e){}peer=null;hostConn=null;G=null;S=null;P=new Map()}
 // --- UI entry / exit ---
 function enterRoomUI(){
 $('codeShow').textContent=code;setMode('online');show('online');
@@ -298,7 +324,7 @@ if(G)onlineRender();
 }
 $('createBtn').onclick=()=>{
 if(!getName()||!needPeer())return;if(peer)cleanupPeer();homeMsg('Creating room…');
-startHost(newCode(),null);
+if(SRV){srvCreate=true;startGuest(newCode(),false)}else startHost(newCode(),null);
 };
 $('joinBtn').onclick=()=>joinCode($('codeIn').value.trim().toUpperCase());
 $('codeIn').addEventListener('input',e=>{e.target.value=e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,'')});
@@ -312,8 +338,8 @@ if(peer)cleanupPeer();homeMsg('Joining '+c+'…');startGuest(c);
 const r=lsGet('bingo-room');if(r&&r.code){$('rejoinBtn').hidden=false;$('rejoinBtn').textContent='Rejoin room '+r.code+(r.host?' (as host)':'')}}
 $('rejoinBtn').onclick=()=>{
 const r=lsGet('bingo-room');if(!r||!getName()||!needPeer())return;if(peer)cleanupPeer();
-if(r.host){const snap=lsGet('bingo-host-'+r.code);if(snap){homeMsg('Restoring your room…');startHost(r.code,snap)}else homeMsg('That room can no longer be restored. Create a new game.')}
-else{homeMsg('Rejoining '+r.code+'…');startGuest(r.code,true)}
+if(r.host&&!r.srv){const snap=lsGet('bingo-host-'+r.code);if(snap){homeMsg('Restoring your room…');startHost(r.code,snap)}else homeMsg('That room can no longer be restored. Create a new game.')}
+else{homeMsg('Rejoining '+r.code+'…');startGuest(r.code,true,!r.srv)}
 };
 $('leaveBtn').onclick=()=>{
 try{if(isHost){P.forEach(p=>{if(p.conn&&p.conn.open)try{p.conn.send({t:'state',s:Object.assign(viewState(),{status:'closed'})})}catch(e){}})}else send({t:'leave'})}catch(e){}
@@ -335,18 +361,18 @@ G=st;if(mode==='online')onlineRender();
 function onlineRender(){
 if(!G)return;
 const st0=G;
-const inGame=G.order.includes(myTok), calls=G.calls, winners=G.winners||{}, amHost=G.host===myTok, away=hostAway&&!isHost;
+const inGame=G.order.includes(myTok), calls=G.calls, winners=G.winners||{}, amHost=G.host===myTok, away=hostAway&&!isHost, awayH=away&&!srvMode;
 // players
 const PL=$('plist'), plKey=JSON.stringify([G.players,G.status,G.voice,currentTurn(),winners,away,amHost&&isHost,myTok,G.order]);
 if(PL._k!==plKey){PL._k=plKey;PL.textContent='';
 G.players.forEach(p=>{
 const c=document.createElement('span');c.dataset.pid=p.pid||'';
-c.className='chip'+(G.status==='playing'&&currentTurn()===p.tok?' turn':'')+(winners[p.tok]!=null?' winner':'')+((p.online&&!(away&&p.tok===G.host))?'':' off');
+c.className='chip'+(G.status==='playing'&&currentTurn()===p.tok?' turn':'')+(winners[p.tok]!=null?' winner':'')+((p.online&&!(awayH&&p.tok===G.host))?'':' off');
 const nm=document.createElement('b');nm.textContent=(G.voice.includes(p.tok)?'🎙️ ':'')+(p.name||'Player');c.appendChild(nm);
 const sm=document.createElement('small');
-sm.textContent=[p.tok===myTok?'you':'',p.tok===G.host?'host':'',(p.online&&!(away&&p.tok===G.host))?'':'offline',G.status!=='lobby'&&G.order.includes(p.tok)?(Math.min(p.lines,5)+'/5'):'',winners[p.tok]!=null?'🏆':''].filter(Boolean).join(' · ');
+sm.textContent=[p.tok===myTok?'you':'',p.tok===G.host?'host':'',(p.online&&!(awayH&&p.tok===G.host))?'':'offline',G.status!=='lobby'&&G.order.includes(p.tok)?(Math.min(p.lines,5)+'/5'):'',winners[p.tok]!=null?'🏆':''].filter(Boolean).join(' · ');
 c.appendChild(sm);
-if(amHost&&isHost&&p.tok!==myTok&&!p.online){const x=document.createElement('button');x.type='button';x.textContent='✕';x.title='Remove '+(p.name||'player');x.setAttribute('aria-label','Remove '+(p.name||'player'));x.style.cssText='margin-left:6px;border:0;background:none;color:inherit;font:inherit;font-weight:900;cursor:pointer;padding:0 2px;line-height:1';x.onclick=e=>{e.stopPropagation();removePlayer(p.tok)};c.appendChild(x)}
+if(amHost&&(isHost||srvMode)&&p.tok!==myTok&&!p.online){const x=document.createElement('button');x.type='button';x.textContent='✕';x.title='Remove '+(p.name||'player');x.setAttribute('aria-label','Remove '+(p.name||'player'));x.style.cssText='margin-left:6px;border:0;background:none;color:inherit;font:inherit;font-weight:900;cursor:pointer;padding:0 2px;line-height:1';x.onclick=e=>{e.stopPropagation();removePlayer(p.tok)};c.appendChild(x)}
 PL.appendChild(c);
 });lastSpk='';}
 // lobby
@@ -361,7 +387,7 @@ const live=G.players.filter(p=>p.online).length;
 const b=document.createElement('button');b.className='act primary';b.type='button';b.textContent=live<2?'Waiting for friends to join…':'Start game ('+live+' players)';
 b.disabled=live<2;b.onclick=startRound;lob.appendChild(b);
 roomMsg('Share the code '+code+' with friends. Start when everyone has joined.');
-}else roomMsg(away?'⏳ Host is away — waiting for the host to come back…':'Waiting for the host to start the game…');
+}else roomMsg(away?awayText():'Waiting for the host to start the game…');
 syncVoice();return;
 }
 $('game').hidden=false;{const spec=!inGame;$('letters').hidden=spec;$('board').hidden=spec}
@@ -392,17 +418,17 @@ $('win').hidden=false;$('win').textContent=winners[myTok]!=null?'🎉 BINGO! You
 if(G.tie&&G.tie.also&&G.tie.also.length)$('win').textContent+=' (Tie-break: '+(G.tie.why==='caller'?ws.join(' & ')+' called the winning number':ws.join(' & ')+' was next in turn after the caller')+'. Also had BINGO: '+G.tie.also.map(nameOf).join(', ')+')';
 }else{
 $('win').hidden=true;
-tb.textContent=away?'⏳ Host is away — waiting for the host to come back…':!inGame?'Game in progress — you\'ll join next round':myTurn?(pendIdx>=0?'👆 Tap '+nums[pendIdx]+' again to call it':'Your turn — tap a number to call it'):'Waiting for '+nameOf(currentTurn())+' to call…';
+tb.textContent=away?awayText():!inGame?'Game in progress — you\'ll join next round':myTurn?(pendIdx>=0?'👆 Tap '+nums[pendIdx]+' again to call it':'Your turn — tap a number to call it'):'Waiting for '+nameOf(currentTurn())+' to call…';
 }
 tb.dataset.base=tb.textContent;turnDeadline=G.status==='playing'&&!away?Date.now()+(G.tl||0):0;tickTurn();
 $('status').innerHTML=!inGame?'👀 Watching this round':G.last?esc(nameOf(G.last.by))+(G.last.auto?' ran out of time — auto-called <b>':' called <b>')+esc(G.last.n)+'</b> · Your lines: '+Math.min(done.length,5)+'/5':'Round '+G.round+' started — '+esc(nameOf(currentTurn()))+' calls first.';
 const C=$('calls');{let ok=C.children.length<=calls.length;for(let i=0;ok&&i<C.children.length;i++)if(C.children[i].textContent!==String(calls[i]))ok=false;if(!ok)C.textContent='';for(let i=C.children.length;i<calls.length;i++){const s=document.createElement('span');s.textContent=calls[i];C.appendChild(s)}}if($('callCount').textContent!==String(calls.length))$('callCount').textContent=calls.length;
 $('skipBtn').hidden=!(amHost&&G.status==='playing');
 $('roundBtn').hidden=!(amHost&&G.status==='done');
-roomMsg(away?'Your game is saved — it continues when the host returns.':amHost&&G.status==='done'?'Pick a board size if you like, then start a new round.':!inGame?'You joined during a game — you will play in the next round.':'');
+roomMsg(away?(srvMode?'Your game is saved on the server — reconnecting…':'Your game is saved — it continues when the host returns.'):amHost&&G.status==='done'?'Pick a board size if you like, then start a new round.':!inGame?'You joined during a game — you will play in the next round.':'');
 syncVoice();
 }
-$('skipBtn').onclick=()=>{if(isHost&&S.status==='playing'){advanceTurn();hostBroadcast()}};
+$('skipBtn').onclick=()=>{if(srvMode){send({t:'skip'});return}if(isHost&&S.status==='playing'){advanceTurn();hostBroadcast()}};
 $('roundBtn').onclick=startRound;
 // ---------- chat ----------
 function addMsg(cls,nodes){const d=document.createElement('div');d.className='msg '+cls;nodes.forEach(n=>d.appendChild(n));const M=$('msgs');M.appendChild(d);while(M.children.length>120)M.removeChild(M.firstChild);M.scrollTop=M.scrollHeight;return d}
