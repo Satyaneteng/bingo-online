@@ -266,7 +266,7 @@ body.th-gen .letter.done::after{display:none}
 .wcrown{width:76px;height:76px;margin:-70px auto 4px;background-size:contain;background-repeat:no-repeat;filter:drop-shadow(0 4px 6px rgba(0,0,0,.25));animation:wcrown 1s cubic-bezier(.2,1.6,.4,1) .25s both,wbob 2s ease-in-out 1.3s infinite}
 @keyframes wcrown{0%{transform:translateY(-120px) rotate(-30deg);opacity:0}100%{transform:none;opacity:1}}
 @keyframes wbob{50%{transform:translateY(-6px) rotate(4deg)}}
-.wname{display:block;font-weight:900;font-size:clamp(2rem,11vw,3.2rem);line-height:1.1;word-break:break-word}
+.wname{display:block;font-weight:900;font-size:min(clamp(2rem,11vw,3.2rem),calc(150vw / var(--len,6)),calc(900px / var(--len,6)));line-height:1.1;white-space:nowrap}
 .wname b{display:inline-block;background:linear-gradient(90deg,var(--fx1,#ff5fa2),var(--fx2,#ffd166),var(--fx1,#ff5fa2));background-size:200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:wletter .6s cubic-bezier(.2,1.8,.4,1) calc(.45s + var(--i) * 70ms) both,wshim 2.4s linear 1.5s infinite}
 @keyframes wletter{0%{transform:translateY(-60px) scale(.3);opacity:0}100%{transform:none;opacity:1}}
 @keyframes wshim{to{background-position:-200% 0}}
