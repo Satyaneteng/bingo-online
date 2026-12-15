@@ -182,12 +182,57 @@
   /* ---------- board themes: a random theme for every new game ---------- */
   var board = document.getElementById('board');
   if (board) {
-    var THEMES = ['classic', 'neon', 'candy', 'gold', 'ocean', 'sakura', 'wood', 'sunset', 'arcade', 'unicorn', 'hearts', 'mermaid', 'butterfly', 'princess'];
+    var THEMES = ['candy', 'sakura', 'unicorn', 'hearts', 'mermaid', 'butterfly', 'princess'];
     var current = '', boardSig = '';
+    /* Unlimited cute themes: most new boards get a freshly made girly theme (pastel colours, cute pattern,
+       soft cell shape), built here on the phone, so it costs no download. The hand-made cute themes also appear. */
+    var R = Math.random, pick = function (a) { return a[Math.floor(R() * a.length)]; }, rnd = function (a, b) { return a + R() * (b - a); };
+    var hsl = function (h, s, l, a) { return 'hsl' + (a != null ? 'a' : '') + '(' + Math.round(((h % 360) + 360) % 360) + ',' + Math.round(s) + '%,' + Math.round(l) + '%' + (a != null ? ',' + a : '') + ')'; };
+    /* cute colour families: [main hue, second hue] - pink, rose, lavender, lilac, peach, coral, mint, baby blue, berry */
+    var PALETTES = [[330, 290], [345, 20], [275, 320], [300, 200], [20, 340], [10, 330], [160, 320], [200, 300], [320, 260], [350, 45], [280, 170], [190, 330]];
+    var SHAPES = {
+      hearts: function (c) { return "<path d='M10 16c-6-5-6-9-3-10 2-1 3 0 3 2 0-2 1-3 3-2 3 1 3 5-3 10z' fill='" + c + "'/><path d='M30 34c-4-3-4-6-2-7 1-.5 2 0 2 1 0-1 1-1.5 2-1 2 1 2 4-2 7z' fill='" + c + "'/>"; },
+      stars: function (c) { return "<path d='M10 3l2 5 5 .4-4 3.4 1.4 5L10 14l-4.4 2.8 1.4-5-4-3.4 5-.4z' fill='" + c + "'/><circle cx='31' cy='29' r='1.6' fill='" + c + "'/>"; },
+      flowers: function (c) { return "<g fill='" + c + "'><circle cx='10' cy='6' r='2.8'/><circle cx='14' cy='10' r='2.8'/><circle cx='10' cy='14' r='2.8'/><circle cx='6' cy='10' r='2.8'/></g><circle cx='10' cy='10' r='1.8' fill='#fff' fill-opacity='.8'/><circle cx='30' cy='30' r='2' fill='" + c + "'/>"; },
+      sparkle: function (c) { return "<path d='M10 2q1 7 8 8-7 1-8 8-1-7-8-8 7-1 8-8z' fill='" + c + "'/><circle cx='31' cy='31' r='1.5' fill='" + c + "'/>"; },
+      bubbles: function (c) { return "<circle cx='12' cy='12' r='6' fill='" + c + "'/><circle cx='31' cy='28' r='3.5' fill='" + c + "'/><circle cx='26' cy='8' r='2' fill='" + c + "'/>"; },
+      bows: function (c) { return "<path d='M10 10l-7-4v8zM10 10l7-4v8z' fill='" + c + "'/><circle cx='10' cy='10' r='2' fill='" + c + "'/><path d='M30 30l-4-2.5v5zM30 30l4-2.5v5z' fill='" + c + "'/>"; },
+      butterflies: function (c) { return "<g fill='" + c + "'><ellipse cx='7' cy='9' rx='4' ry='3'/><ellipse cx='13' cy='9' rx='4' ry='3'/><ellipse cx='8' cy='13.5' rx='2.5' ry='2'/><ellipse cx='12' cy='13.5' rx='2.5' ry='2'/></g><circle cx='31' cy='30' r='1.5' fill='" + c + "'/>"; },
+      crowns: function (c) { return "<path d='M4 14l2-8 4 4 4-4 2 8z' fill='" + c + "'/><circle cx='30' cy='30' r='1.8' fill='" + c + "'/>"; },
+      clouds: function (c) { return "<path d='M6 14a4 4 0 010-8 5 5 0 019-1 4 4 0 013 9z' fill='" + c + "'/><circle cx='31' cy='30' r='2' fill='" + c + "'/>"; },
+      cherries: function (c) { return "<path d='M10 4q2 5 -3 9M10 4q1 5 4 9' stroke='" + c + "' stroke-width='1.2' fill='none'/><circle cx='7' cy='14' r='3' fill='" + c + "'/><circle cx='14' cy='14' r='3' fill='" + c + "'/><circle cx='31' cy='30' r='1.6' fill='" + c + "'/>"; },
+      moons: function (c) { return "<path d='M12 4a7 7 0 100 13 6 6 0 010-13z' fill='" + c + "'/><path d='M30 26l1 2 2 .3-1.5 1.4.4 2-1.9-1-1.9 1 .4-2-1.5-1.4 2-.3z' fill='" + c + "'/>"; },
+      dots: function (c) { return "<circle cx='10' cy='10' r='3.2' fill='" + c + "'/><circle cx='30' cy='30' r='2.4' fill='" + c + "'/>"; }
+    };
+    var CELLS = ['50%', '16px', '22px', '50% 50% 50% 12%', '40% 60% 55% 45% / 45% 45% 55% 55%', '22px 22px 10px 10px', '50% 50% 18px 18px', '14px 24px'];
+    var genStyle = document.createElement('style'); genStyle.id = 'genTheme'; document.head.appendChild(genStyle);
+    var makeTheme = function () {
+      var pal = pick(PALETTES), h = pal[0] + rnd(-8, 8), h2 = pal[1] + rnd(-8, 8), h3 = pick([h + 25, h2 - 25, 50, 190]);
+      var dark = R() < 0.2; /* now and then a deep berry / plum night look */
+      var shape = pick(Object.keys(SHAPES)), size = Math.round(rnd(40, 76)), rot = Math.round(rnd(-25, 25));
+      var bg1 = dark ? hsl(h, 55, rnd(20, 26)) : hsl(h, rnd(80, 95), rnd(90, 94)), bg2 = dark ? hsl(h2, 50, rnd(28, 34)) : hsl(h2, rnd(75, 92), rnd(84, 90));
+      var patC = dark ? hsl(h3, 90, 80, (rnd(0.22, 0.34)).toFixed(2)) : (R() < 0.5 ? 'rgba(255,255,255,.75)' : hsl(h, 80, 62, (rnd(0.22, 0.32)).toFixed(2)));
+      var svg = "<svg xmlns='http://www.w3.org/2000/svg' width='" + size + "' height='" + size + "' viewBox='0 0 40 40'><g transform='rotate(" + rot + " 20 20)'>" + SHAPES[shape](patC) + "</g></svg>";
+      var pat = 'url("data:image/svg+xml,' + encodeURIComponent(svg).replace(/'/g, '%27') + '")';
+      var cellBg = dark ? 'linear-gradient(145deg,' + hsl(h, 35, 30) + ',' + hsl(h2, 35, 24) + ')' : 'linear-gradient(145deg,#fff,' + hsl(h, 85, 96) + ')';
+      var cellTx = dark ? hsl(h, 90, 86) : hsl(h, 60, 38), cellBd = dark ? hsl(h, 70, 70, 0.6) : hsl(h, 80, 84);
+      var acc1 = hsl(h, 85, dark ? 66 : 68), acc2 = hsl(h2, 75, dark ? 56 : 62), hi = hsl(pick([50, 190, 160, h2]), 95, dark ? 72 : 80);
+      var radius = pick(CELLS), angle = Math.round(rnd(120, 200)), glow = dark ? '0 0 18px ' + hsl(h, 90, 70, 0.45) : '0 0 18px ' + hsl(h, 90, 75, 0.45);
+      var B = 'body.th-gen ';
+      genStyle.textContent =
+        B + '#board{background:' + pat + ',linear-gradient(' + angle + 'deg,' + bg1 + ',' + bg2 + ');border:2px solid ' + (dark ? cellBd : '#fff') + ';box-shadow:' + glow + '}' +
+        B + '.cell{background:' + cellBg + ';color:' + cellTx + ';border:2px solid ' + cellBd + ';border-radius:' + radius + ';box-shadow:0 2px 6px ' + hsl(h, 60, 50, dark ? 0.35 : 0.18) + '}' +
+        B + '.cell.marked{background:linear-gradient(135deg,' + acc1 + ',' + acc2 + ');color:#fff;border-color:#fff;text-shadow:0 1px 2px ' + hsl(h, 60, 25, 0.55) + '}' +
+        B + '.cell.inline{background:' + hi + ';color:' + hsl(h, 60, 25) + ';border-color:#fff;box-shadow:0 0 14px ' + hi + ';text-shadow:none}' +
+        B + '.letter{background:linear-gradient(' + acc1 + ',' + acc2 + ');color:#fff;border-color:#fff;text-shadow:0 1px 2px ' + hsl(h, 60, 25, 0.5) + '}' +
+        B + '.letter.done{background:#fff;color:' + hsl(h, 70, 45) + ';border-color:' + acc1 + ';text-shadow:none}';
+    };
     var pickTheme = function () {
-      var choices = THEMES.filter(function (t) { return t !== current; });
-      current = choices[Math.floor(Math.random() * choices.length)];
-      THEMES.forEach(function (t) { document.body.classList.toggle('th-' + t, t === current && t !== 'classic'); });
+      var t;
+      if (R() < 0.7) { t = 'gen'; makeTheme(); }
+      else { var choices = THEMES.filter(function (x) { return x !== current; }); t = choices[Math.floor(R() * choices.length)]; }
+      current = t;
+      ['neon', 'candy', 'gold', 'ocean', 'sakura', 'wood', 'sunset', 'arcade', 'unicorn', 'hearts', 'mermaid', 'butterfly', 'princess', 'gen'].forEach(function (x) { document.body.classList.toggle('th-' + x, x === t); });
     };
     /* a new game = the numbers on the board change (marking numbers does not change them) */
     new MutationObserver(function () {
