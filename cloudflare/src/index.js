@@ -14,7 +14,7 @@
  */
 import { DurableObject } from "cloudflare:workers";
 
-const TURN_MS = 20000, NEED = 5, STALE_MS = 16000, HOST_GRACE_MS = 30000, EMPTY_TTL_MS = 3 * 3600 * 1000;
+const TURN_MS = 20000, NEED = 5, STALE_MS = 16000, OFF_GRACE_MS = 15000, HOST_GRACE_MS = 30000, EMPTY_TTL_MS = 3 * 3600 * 1000;
 const CODE_RE = /^[A-Z0-9]{5}$/;
 
 export default {
@@ -111,12 +111,13 @@ export class Room extends DurableObject {
     if (!this.socks().length) at = now + EMPTY_TTL_MS;
     else if (S && S.status === "playing") at = Math.min((S.turnAt || now) + TURN_MS, now + 8000);
     else at = now + 10000;
+    if (S) for (const t in S.players) { const p = S.players[t]; if (p.off > 1 && !p.left && !this.online(t) && now - p.off <= OFF_GRACE_MS) at = Math.min(at, p.off + OFF_GRACE_MS + 300) }
     const cur = await this.ctx.storage.getAlarm();
     if (cur == null || Math.abs(cur - at) > 500) await this.ctx.storage.setAlarm(Math.max(at, now + 200));
   }
   advance() {
     const S = this.S, n = S.order.length; if (!n) return; S.turn++;
-    for (let i = 0; i < n; i++) { const p = S.players[S.order[S.turn % n]]; if (p && !p.left && this.online(p.tok)) return; S.turn++ }
+    for (let i = 0; i < n; i++) { if (!this.gone(S.order[S.turn % n])) return; S.turn++ }
   }
   checkWins() {
     const S = this.S; if (S.status !== "playing") return;
@@ -138,13 +139,17 @@ export class Room extends DurableObject {
     return false;
   }
   /* a player's last connection went away */
-  dropTok(tok) {
+  /* a player's connection went away. A short network blip (phone switching towers, Wi-Fi hiccup) must not
+     cost them their turn or their place in the call: they keep both for OFF_GRACE_MS. "hard" = they really left. */
+  dropTok(tok, hard, at) {
     const S = this.S; if (!S || !tok || this.online(tok)) return false;
-    S.voice = S.voice.filter(t => t !== tok);
-    if (S.status === "playing" && this.current() === tok) this.advance();
-    if (tok === S.host) S.hostOff = Date.now();
+    const p = S.players[tok]; if (p && !p.off) p.off = at || Date.now();
+    if (hard) { S.voice = S.voice.filter(t => t !== tok); if (S.status === "playing" && this.current() === tok) this.advance() }
+    if (tok === S.host && !S.hostOff) S.hostOff = Date.now();
     return true;
   }
+  /* offline for longer than the grace period (or left) */
+  gone(tok) { const p = this.S.players[tok]; return !p || p.left || (!this.online(tok) && Date.now() - (p.off || 0) > OFF_GRACE_MS) }
 
   /* ---------- events ---------- */
   async webSocketMessage(ws, raw) {
@@ -185,10 +190,10 @@ export class Room extends DurableObject {
       }
       case "chat": { const text = clip(m.text, 200).trim(); if (text) this.sendAll({ t: "chat", from: tok, name: p.name, text }); return }
       case "voice": S.voice = S.voice.filter(t => t !== tok); if (m.on) S.voice.push(tok); return this.broadcast();
-      case "bye": try { ws.close(1000, "bye") } catch (e) {} this.dropTok(tok); return this.broadcast();
+      case "bye": try { ws.serializeAttachment({ tok: null }); ws.close(1000, "bye") } catch (e) {} this.dropTok(tok); return this.broadcast();
       case "leave": {
         p.left = true; for (const w of this.sockOf(tok)) try { w.close(1000, "left") } catch (e) {}
-        this.dropTok(tok); this.sys(p.name + " left");
+        this.dropTok(tok, true); this.sys(p.name + " left");
         if (tok === S.host) this.pickHost();
         return this.broadcast();
       }
@@ -234,7 +239,7 @@ export class Room extends DurableObject {
     for (const w of this.sockOf(tok)) if (w !== ws) { try { w.serializeAttachment({ tok: null }); w.close(4000, "replaced") } catch (e) {} }
     const isNew = !S.players[tok] || S.players[tok].left;
     const p = S.players[tok] || { tok, joined: Date.now(), lines: 0 };
-    p.name = name; p.pid = clip(m.pid, 80) || p.pid || ""; p.left = false; S.players[tok] = p;
+    p.name = name; p.pid = clip(m.pid, 80) || p.pid || ""; p.left = false; p.off = 0; S.players[tok] = p;
     a.tok = tok; a.seen = Date.now(); ws.serializeAttachment(a);
     if (tok === S.host) S.hostOff = 0;
     else if (S.hostOff && !this.online(S.host) && Date.now() - S.hostOff > HOST_GRACE_MS) this.pickHost();
@@ -242,8 +247,8 @@ export class Room extends DurableObject {
     await this.broadcast();
   }
 
-  async webSocketClose(ws, code, reason) { await this.closed(ws) }
-  async webSocketError(ws) { await this.closed(ws) }
+  async webSocketClose(ws, code, reason) { const a = this.att(ws); if (a.tok) console.log(JSON.stringify({ ev: "close", room: a.code, tok: String(a.tok).slice(0, 6), code, reason: String(reason || "").slice(0, 30), mins: Math.round((Date.now() - (a.at || 0)) / 60000) })); await this.closed(ws) }
+  async webSocketError(ws) { const a = this.att(ws); if (a.tok) console.log(JSON.stringify({ ev: "error", room: a.code, tok: String(a.tok).slice(0, 6) })); await this.closed(ws) }
   async closed(ws) {
     await this.load();
     const a = this.att(ws); if (!this.S || !a.tok) return;
@@ -265,8 +270,11 @@ export class Room extends DurableObject {
       const a = this.att(w); if (!a.tok) continue;
       let ts = 0; try { const d = this.ctx.getWebSocketAutoResponseTimestamp(w); ts = d ? d.getTime() : 0 } catch (e) {}
       const last = Math.max(ts, a.seen || 0, a.at || 0);
-      if (now - last > STALE_MS) { try { w.serializeAttachment({ tok: null }); w.close(4008, "timeout") } catch (e) {} if (this.dropTok(a.tok)) changed = true }
+      if (now - last > STALE_MS) { console.log(JSON.stringify({ ev: "timeout", room: a.code, tok: String(a.tok).slice(0, 6), silentSec: Math.round((now - last) / 1000) })); try { w.serializeAttachment({ tok: null }); w.close(4008, "timeout") } catch (e) {} if (this.dropTok(a.tok, false, last)) changed = true }
     }
+    /* offline longer than the grace period: leave the call, and lose the turn if it is theirs */
+    for (const t of [...S.voice]) if (this.gone(t)) { S.voice = S.voice.filter(x => x !== t); changed = true }
+    if (S.status === "playing" && S.order.length && this.gone(this.current())) { this.advance(); changed = true }
     /* host offline for a while: hand the host role to the next player */
     if (S.host && !this.online(S.host)) {
       if (!S.hostOff) { S.hostOff = now; if (!changed) await this.ctx.storage.put("S", S) }
