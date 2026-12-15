@@ -405,8 +405,9 @@
     /* ---------- winner show: everyone sees who won. Single winner and tie get different animations ---------- */
     var wEl = null, wTimer = 0;
     var closeWin = function () { clearTimeout(wTimer); if (wEl) { var e = wEl; wEl = null; e.classList.add('out'); setTimeout(function () { e.remove(); }, 350); } };
-    var nameHTML = function (n) { return '<span class="wname">' + Array.from(String(n)).map(function (ch, k) { return '<b style="--i:' + k + '">' + (ch === ' ' ? '&nbsp;' : ch.replace(/[<>&]/g, '')) + '</b>'; }).join('') + '</span>'; };
     var esc2 = function (t) { return String(t).replace(/[<>&"]/g, function (c) { return { '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]; }); };
+    /* the winner's name, one letter at a time; long names shrink to fit on one line */
+    var nameHTML = function (n) { var a = Array.from(String(n)); return '<span class="wname" style="--len:' + Math.max(a.length, 1) + '">' + a.map(function (ch, k) { return '<b style="--i:' + k + '">' + (ch === ' ' ? '&nbsp;' : esc2(ch)) + '</b>'; }).join('') + '</span>'; };
     window.bingoCloseWin = function () { closeWin(); };
     window.bingoWinnerShow = function (o) {
       closeWin();
