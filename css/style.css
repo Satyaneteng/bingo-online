@@ -231,3 +231,69 @@ body.th-gen .letter.done::after{display:none}
 .letter.lpop{animation:lpop .8s cubic-bezier(.2,1.6,.4,1)}
 @keyframes lpop{0%{transform:scale(.6) rotate(-12deg)}60%{transform:scale(1.25) rotate(4deg)}100%{transform:none}}
 @media (prefers-reduced-motion:reduce){.letter.done,.letter.done::before,.cell.lnfx{animation:none}}
+/* ---- more effects: tap ripple, line badge, board shine, almost-there heartbeat, win finale, my-turn glow ---- */
+.mkring{position:absolute;transform:translate(-50%,-50%) scale(.6);border-radius:50%;border:3px solid var(--fx1,#ff5fa2);pointer-events:none;z-index:3;animation:mkring .6s ease-out forwards}
+@keyframes mkring{to{transform:translate(-50%,-50%) scale(1.6);opacity:0;border-width:1px}}
+.lnlabel{position:absolute;transform:translate(-50%,-50%);font-weight:900;font-size:clamp(1.1rem,6vw,1.6rem);letter-spacing:.04em;color:#fff;padding:2px 14px;border-radius:999px;background:linear-gradient(135deg,var(--fx1,#ff5fa2),var(--fx2,#ffd166));box-shadow:0 4px 14px rgba(0,0,0,.25);pointer-events:none;z-index:5;white-space:nowrap;animation:lnlabel 1.5s cubic-bezier(.2,1.4,.4,1) forwards}
+@keyframes lnlabel{0%{opacity:0;transform:translate(-50%,-50%) scale(.3)}20%{opacity:1;transform:translate(-50%,-50%) scale(1.15)}35%{transform:translate(-50%,-50%) scale(1)}80%{opacity:1;transform:translate(-50%,-140%) scale(1)}100%{opacity:0;transform:translate(-50%,-180%) scale(.9)}}
+#board.bump{animation:bump .5s ease}
+@keyframes bump{30%{transform:scale(1.02)}60%{transform:scale(.995)}}
+#board.shine::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:2;background:linear-gradient(110deg,transparent 30%,rgba(255,255,255,.55) 50%,transparent 70%);background-size:250% 100%;animation:bshine 1.1s ease forwards}
+@keyframes bshine{from{background-position:120% 0}to{background-position:-30% 0}}
+#letters{position:relative}
+.letter.next{animation:heart 1.1s ease-in-out infinite;border-style:dashed}
+@keyframes heart{0%,100%{transform:scale(1)}15%{transform:scale(1.13)}30%{transform:scale(1)}45%{transform:scale(1.08)}}
+.letters.won .letter{animation:ldance 1.2s ease-in-out infinite}
+.letters.won .letter:nth-child(2){animation-delay:.12s}.letters.won .letter:nth-child(3){animation-delay:.24s}.letters.won .letter:nth-child(4){animation-delay:.36s}.letters.won .letter:nth-child(5){animation-delay:.48s}
+@keyframes ldance{0%,100%{transform:none}25%{transform:translateY(-10px) rotate(-6deg)}50%{transform:none}}
+#board.winwave .cell{animation:winwave .9s ease both;animation-delay:var(--d,0ms)}
+@keyframes winwave{0%{transform:none}40%{transform:scale(1.18) rotate(6deg);filter:brightness(1.25)}100%{transform:none}}
+.bigbingo{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-weight:900;font-size:clamp(2.6rem,16vw,4.4rem);color:#fff;-webkit-text-stroke:2px var(--fx1,#ff5fa2);text-shadow:0 4px 0 var(--fx2,#ffd166),0 8px 24px rgba(0,0,0,.35);pointer-events:none;z-index:6;white-space:nowrap;animation:bigbingo 2.4s cubic-bezier(.2,1.5,.4,1) forwards}
+@keyframes bigbingo{0%{opacity:0;transform:translate(-50%,-50%) scale(.2) rotate(-20deg)}25%{opacity:1;transform:translate(-50%,-50%) scale(1.15) rotate(4deg)}40%{transform:translate(-50%,-50%) scale(1) rotate(0)}80%{opacity:1}100%{opacity:0;transform:translate(-50%,-50%) scale(1.3)}}
+#board::before{content:"";position:absolute;inset:-6px;border-radius:inherit;border:2px solid var(--fx1,#ff5fa2);opacity:0;pointer-events:none}
+#board.myturn::before{animation:turnGlow 1.8s ease-in-out infinite}
+@keyframes turnGlow{0%,100%{opacity:0;transform:scale(.99)}50%{opacity:.9;transform:scale(1.01)}}
+@media (prefers-reduced-motion:reduce){.letter.next,.letters.won .letter,#board.winwave .cell,#board.myturn::before,#board.bump,#board.shine::after{animation:none}}
+/* ---- winner show (single winner / tie) ---- */
+.wshow{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;background:rgba(20,10,30,.45);animation:wfade .35s ease;overflow:hidden;pointer-events:none}
+.wshow .wcard{pointer-events:auto;cursor:pointer}
+.wshow.out{animation:wfadeOut .35s ease forwards}
+@keyframes wfade{from{opacity:0}}@keyframes wfadeOut{to{opacity:0}}
+.wrays{position:absolute;left:50%;top:50%;width:150vmax;height:150vmax;margin:-75vmax 0 0 -75vmax;background:repeating-conic-gradient(from 0deg,var(--fx1,#ff5fa2) 0 10deg,transparent 10deg 24deg);opacity:.22;animation:wspin 14s linear infinite;pointer-events:none}
+@keyframes wspin{to{transform:rotate(360deg)}}
+.wcard{position:relative;min-width:min(78vw,320px);max-width:92vw;padding:26px 22px 14px;border-radius:24px;background:#fff;text-align:center;box-shadow:0 14px 40px rgba(0,0,0,.3),0 0 0 4px var(--fx1,#ff5fa2),0 0 0 9px var(--fx2,#ffd166);animation:wcard .7s cubic-bezier(.2,1.5,.4,1)}
+@keyframes wcard{0%{transform:scale(.3) rotate(-8deg);opacity:0}100%{transform:none;opacity:1}}
+.wcrown{width:76px;height:76px;margin:-70px auto 4px;background-size:contain;background-repeat:no-repeat;filter:drop-shadow(0 4px 6px rgba(0,0,0,.25));animation:wcrown 1s cubic-bezier(.2,1.6,.4,1) .25s both,wbob 2s ease-in-out 1.3s infinite}
+@keyframes wcrown{0%{transform:translateY(-120px) rotate(-30deg);opacity:0}100%{transform:none;opacity:1}}
+@keyframes wbob{50%{transform:translateY(-6px) rotate(4deg)}}
+.wname{display:block;font-weight:900;font-size:clamp(2rem,11vw,3.2rem);line-height:1.1;word-break:break-word}
+.wname b{display:inline-block;background:linear-gradient(90deg,var(--fx1,#ff5fa2),var(--fx2,#ffd166),var(--fx1,#ff5fa2));background-size:200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:wletter .6s cubic-bezier(.2,1.8,.4,1) calc(.45s + var(--i) * 70ms) both,wshim 2.4s linear 1.5s infinite}
+@keyframes wletter{0%{transform:translateY(-60px) scale(.3);opacity:0}100%{transform:none;opacity:1}}
+@keyframes wshim{to{background-position:-200% 0}}
+.wsub{margin-top:6px;font-weight:900;letter-spacing:.12em;color:var(--fx1,#ff5fa2);font-size:clamp(.95rem,4.5vw,1.2rem);animation:wletter .6s ease 1s both}
+.wsub.late{animation-delay:2.4s}
+.wtap{margin-top:10px;font-size:.7rem;color:#999;letter-spacing:.05em}
+.wtie{font-weight:900;font-size:clamp(2.2rem,12vw,3.4rem);color:#fff;-webkit-text-stroke:2px var(--fx1,#ff5fa2);text-shadow:0 4px 0 var(--fx2,#ffd166);animation:wtie .9s cubic-bezier(.2,1.6,.4,1) both,wshake .4s ease .9s 2}
+@keyframes wtie{0%{transform:scale(3);opacity:0}100%{transform:none;opacity:1}}
+@keyframes wshake{25%{transform:translateX(-6px) rotate(-3deg)}75%{transform:translateX(6px) rotate(3deg)}}
+.wrow{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;margin:14px 0 6px}
+.wchip{position:relative;padding:10px 16px;border-radius:16px;font-weight:900;font-size:clamp(1.05rem,5vw,1.35rem);color:#fff;background:linear-gradient(135deg,var(--fx1,#ff5fa2),var(--fx2,#ffd166));box-shadow:0 4px 12px rgba(0,0,0,.2);animation:wslide .7s cubic-bezier(.2,1.4,.4,1) calc(.5s + var(--k) * .15s) both}
+@keyframes wslide{0%{transform:translateX(var(--from)) scale(.6);opacity:0}100%{transform:none;opacity:1}}
+.wchip.champ{animation:wslide .7s cubic-bezier(.2,1.4,.4,1) .5s both,wchamp .7s cubic-bezier(.2,1.6,.4,1) 2.2s forwards}
+@keyframes wchamp{to{transform:scale(1.18);box-shadow:0 0 0 3px #fff,0 0 24px var(--fx2,#ffd166)}}
+.wchip.also{animation:wslide .7s cubic-bezier(.2,1.4,.4,1) calc(.5s + var(--k) * .15s) both,walso .6s ease 2.2s forwards}
+@keyframes walso{to{transform:scale(.88);filter:saturate(.45) brightness(1.05);opacity:.85}}
+.wchip em{position:absolute;left:50%;bottom:-11px;transform:translateX(-50%) scale(0);font-style:normal;font-size:.6rem;letter-spacing:.05em;white-space:nowrap;padding:2px 8px;border-radius:999px;background:#fff;color:var(--fx1,#ff5fa2);box-shadow:0 2px 6px rgba(0,0,0,.15);animation:wpop .4s cubic-bezier(.2,1.6,.4,1) 2.5s forwards}
+.wchip.champ em{display:none}
+@keyframes wpop{to{transform:translateX(-50%) scale(1)}}
+.wcrown2{position:absolute;left:50%;top:-30px;width:34px;height:34px;margin-left:-17px;background-size:contain;background-repeat:no-repeat;opacity:0}
+.wchip.champ .wcrown2{animation:wcrown .8s cubic-bezier(.2,1.6,.4,1) 2.3s forwards}
+.wvs{font-weight:900;color:var(--fx1,#ff5fa2);font-size:1.1rem;animation:wvs .5s cubic-bezier(.2,1.8,.4,1) .95s both}
+@keyframes wvs{0%{transform:scale(3) rotate(-20deg);opacity:0}100%{transform:none;opacity:1}}
+.wrule{font-size:.85rem;color:#666;margin-top:12px;animation:wletter .5s ease 1.7s both}
+.wshow .lnpart{z-index:61}
+.wshow.still *,.wshow.still{animation:none!important}
+.chip.winner{animation:chipWin 1.6s ease-in-out infinite}
+.chip.winner::before{content:"👑";margin-right:3px}
+@keyframes chipWin{50%{box-shadow:0 0 0 3px var(--fx2,#ffd166),0 0 14px var(--fx1,#ff5fa2)}}
+@media (prefers-reduced-motion:reduce){.chip.winner,.wrays{animation:none}}
