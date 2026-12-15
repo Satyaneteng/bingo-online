@@ -85,7 +85,7 @@ else $('status').innerHTML=(marked.has(i)?'Crossed <b>':'Un-crossed <b>')+nums[i
 $('undo').onclick=()=>{if(undoStack.length)soloToggle(undoStack.pop(),true)};
 $('call').onclick=()=>{const left=nums.map((_,i)=>i).filter(i=>!marked.has(i));if(left.length&&!won)soloToggle(left[Math.floor(Math.random()*left.length)])};
 $('shuffle').onclick=()=>{gameNo++;soloNew()};
-$('soloBtn').onclick=()=>{if(!getName())return;$('pshow').textContent=player;gameNo=1;setMode('solo');show('solo');$('soloTop').after(sizeBarEl);sizeBarEl.hidden=false;applySize(5);soloNew()};
+$('soloBtn').onclick=()=>{if(!getName())return;$('pshow').textContent=player;gameNo=1;setMode('solo');show('solo');$('soloTop').after(sizeBarEl);sizeBarEl.hidden=false;$('size').disabled=false;applySize(5);soloNew()};
 $('homeBtn').onclick=()=>{show('home');$('title').textContent='Bingo 1–25'};
 $('size').onchange=()=>{
 if(mode==='solo'){applySize(+$('size').value);gameNo++;soloNew()}
@@ -276,17 +276,17 @@ const wd=setTimeout(()=>{if(conn!==hostConn||conn.open||leaving)return;hostConn=
 if(srvMode&&!G&&!resuming){srvFallback();return}
 if(tries<6){if(!G)homeMsg('Still connecting to '+code+'… (try '+(tries+2)+')');connectHost(first,tries+1)}
 else if(!G)homeMsg('Could not reach room '+code+'. Check the code and your internet, then tap Join again.');else markHostAway()},8000);
-conn.on('open',()=>{clearTimeout(wd);clearTimeout(retryTimer);lastPong=Date.now();pingTimer=1;conn.send({t:'join',tok:myTok,name:player,pid:myPid,create:srvMode&&srvCreate,size:N});lsSet('bingo-room',{code,host:false,srv:srvMode,ts:Date.now()})});
+conn.on('open',()=>{clearTimeout(wd);clearTimeout(retryTimer);lastPong=Date.now();pingTimer=1;conn.send({t:'join',tok:myTok,name:player,pid:myPid,create:srvMode&&srvCreate,size:N})});
 conn.on('data',m=>{
 lastPong=Date.now();
-if(m.t==='state'){const firstState=!G;srvCreate=false;if(m.s.status==='closed'){roomClosed=true;lsSet('bingo-room',null)}else if(hostAway){hostAway=false;sysMsg(srvMode?'📶 Reconnected — game continues':'Host is back — game resumed');G=null}applyState(m.s);if(firstState&&m.s.status!=='closed')enterRoomUI()}
+if(m.t==='state'){const firstState=!G;srvCreate=false;if(firstState)lsSet('bingo-room',{code,host:false,srv:srvMode,ts:Date.now()});if(m.s.status==='closed'){roomClosed=true;lsSet('bingo-room',null)}else if(hostAway){hostAway=false;sysMsg(srvMode?'📶 Reconnected — game continues':'Host is back — game resumed');G=null}applyState(m.s);if(firstState&&m.s.status!=='closed')enterRoomUI()}
 else if(m.t==='pong'){if(m.q&&(!G||G.seq!==m.q)&&!roomClosed){try{conn.send({t:'sync'})}catch(e){}}}
 else if(m.t==='chat'||m.t==='vm')onChatMsg(m);
 else if(m.t==='sys')sysMsg(String(m.text||''));
 else if(m.t==='d'){/* small update from the game server: one called number */
 if(G&&G.seq===m.q&&!hostAway){const ln=m.ln||{};applyState(Object.assign({},G,{seq:m.seq,calls:G.calls.concat([m.n]),last:m.a?{n:m.n,by:m.by,auto:1}:{n:m.n,by:m.by},turn:m.turn,tl:m.tl,players:G.players.map(p=>ln[p.tok]!=null?Object.assign({},p,{lines:ln[p.tok]}):p)}))}
 else try{conn.send({t:'sync'})}catch(e){}}
-else if(m.t==='nf'){clearTimeout(wd);hostConn=null;if(!G&&!resuming){const c=code;cleanupPeer();homeMsg('Joining '+c+'…');startGuest(c,false,true)}else{roomClosed=true;lsSet('bingo-room',null);$('rejoinBtn').hidden=true;roomMsg('This room has ended. Create a new game.')}}
+else if(m.t==='nf'){clearTimeout(wd);hostConn=null;if(!G&&!resuming){const c=code;cleanupPeer();homeMsg('Joining '+c+'…');startGuest(c,false,true)}else{const c=code;lsSet('bingo-room',null);cleanupPeer();mode='';show('home');$('rejoinBtn').hidden=true;$('title').textContent='Bingo 1–25';homeMsg('Room '+c+' has ended. Create a new game or join another one.')}}
 else if(m.t==='taken'){clearTimeout(wd);hostConn=null;cleanupPeer();srvCreate=true;startGuest(newCode(),false)}
 });
 const lost=()=>{if(leaving||roomClosed||conn!==hostConn)return;
@@ -390,6 +390,7 @@ PL.appendChild(c);
 const lob=$('lobbyCtl');$('game').prepend(sizeBarEl);lob.textContent='';lob.hidden=true;
 sizeBarEl.hidden=!(amHost&&G.status!=='playing');
 if(G.size!==N)applySize(G.size||5);
+{const sel=$('size'),lock=!(amHost&&G.status!=='playing'&&!away);sel.disabled=lock;if(lock&&+sel.value!==N)sel.value=N}
 if(G.status==='lobby'){
 $('game').hidden=true;lob.hidden=false;
 if(amHost){
