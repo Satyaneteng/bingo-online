@@ -33,10 +33,10 @@ return a;
 }
 function evaluate(){done=LINES.filter(l=>l.cells.every(i=>marked.has(i)));won=done.length>=NEED}
 /* the board is built once per new board; after that only the cells that changed are touched */
-let boardSigDraw='', tapFn=null, fxSig='', fxSeen=new Set(), fxLetters=0;
+let boardSigDraw='', tapFn=null, fxSig='', fxSeen=new Set(), fxLetters=0, fxMarked=new Set(), seenPlay=-1, shownWin=-1, soloWon=false;
 function drawBoard(lastIdx,canTap,onTap){
 const L=$('letters');if(L.children.length!==WORD.length){L.textContent='';[...WORD].forEach(ch=>{const d=document.createElement('div');d.className='letter';d.textContent=ch;L.appendChild(d)})}
-[...L.children].forEach((d,i)=>{const c='letter'+(i<Math.min(done.length,NEED)?' done':'');if(d.className!==c)d.className=c});
+[...L.children].forEach((d,i)=>{const c='letter'+(i<Math.min(done.length,NEED)?' done':'')+(done.length===NEED-1&&i===NEED-1?' next':'');if(d.className.replace(/ lpop/,'')!==c)d.className=c});L.classList.toggle('won',done.length>=NEED);
 const inLine=new Set(done.flatMap(l=>l.cells)), B=$('board'), sig=nums.join(',');tapFn=onTap;
 if(sig!==boardSigDraw||B.children.length!==nums.length){boardSigDraw=sig;const f=document.createDocumentFragment();
 nums.forEach((n,i)=>{const b=document.createElement('button');b.type='button';b.textContent=n;b.style.setProperty('--r',Math.floor(i/N));b.onclick=()=>tapFn&&tapFn(i);f.appendChild(b)});B.textContent='';B.appendChild(f)}
@@ -48,9 +48,10 @@ const al=n+(marked.has(i)?' crossed':'');if(b.getAttribute('aria-label')!==al)b.
 /* effects: a one-time sweep when a line completes, and a pop when its BINGO letter lights up */
 const lk=done.map(l=>l.cells.join('-')), nl=Math.min(done.length,NEED);
 if(sig!==fxSig){fxSig=sig}
-else{done.forEach((l,k)=>{if(!fxSeen.has(lk[k])&&window.bingoLineFx)setTimeout(()=>bingoLineFx(l.cells),30)});
+else{let cnt=fxLetters;done.forEach((l,k)=>{if(!fxSeen.has(lk[k])&&window.bingoLineFx){const c=++cnt;setTimeout(()=>bingoLineFx(l.cells,c),30)}});
+if(window.bingoMarkFx)marked.forEach(i=>{if(!fxMarked.has(i))bingoMarkFx(i)});
 for(let k=fxLetters;k<nl;k++)if(window.bingoLetterFx)setTimeout(()=>bingoLetterFx(k),300)}
-fxSeen=new Set(lk);fxLetters=nl;
+fxSeen=new Set(lk);fxLetters=nl;fxMarked=new Set(marked);
 }
 function show(view){$('home').hidden=view!=='home';$('room').hidden=view!=='online';$('game').hidden=view==='home';$('chatCard').hidden=view!=='online'}
 function setMode(m){
@@ -69,6 +70,7 @@ $('status').innerHTML=N+'×'+N+' board #'+gameNo+' for <b>'+esc(player)+'</b> �
 function soloRender(last){
 drawBoard(last,()=>!won,soloToggle);
 $('win').hidden=!won;$('win').textContent='🎉 BINGO! You won! 🎉';
+if(won&&!soloWon&&window.bingoWinnerShow)bingoWinnerShow({names:[player],me:true,solo:true});soloWon=won;
 $('call').disabled=won||marked.size===N*N;$('undo').disabled=!undoStack.length;
 }
 function soloToggle(i,fromUndo){
@@ -415,7 +417,7 @@ drawBoard(lastIdx,i=>myTurn&&!marked.has(i),i=>{
 /* one tap calls the number on every board size */
 pendIdx=-1;send({t:'call',n:nums[i]})});
 [...$('board').children].forEach((c,j)=>c.classList.toggle('pending',j===pendIdx));
-$('board').classList.toggle('wait',!myTurn);
+$('board').classList.toggle('wait',!myTurn);$('board').classList.toggle('myturn',myTurn);
 if(inGame&&done.length!==lastLines){lastLines=done.length;send({t:'lines',n:done.length});if(G!==st0)return}
 const ckey=G.round+'|'+calls.length;
 if(inGame&&won&&winners[myTok]==null&&claimed!==ckey&&(G.status==='playing'||Object.values(winners).includes(calls.length))){claimed=ckey;send({t:'bingo',cc:calls.length});if(G!==st0)return}
@@ -424,8 +426,10 @@ if(G.status==='done'){
 const ws=Object.keys(winners).map(nameOf);
 tb.textContent='🏆 '+ws.join(' & ')+(ws.length>1?' win!':' wins!');
 $('win').hidden=false;$('win').textContent=winners[myTok]!=null?'🎉 BINGO! You won! 🎉':ws.join(' & ')+' got BINGO first!';
+if(seenPlay===G.round&&shownWin!==G.round&&window.bingoWinnerShow){shownWin=G.round;bingoWinnerShow({names:ws,me:winners[myTok]!=null,also:(G.tie&&G.tie.also||[]).map(nameOf),why:G.tie&&G.tie.why})}
 if(G.tie&&G.tie.also&&G.tie.also.length)$('win').textContent+=' (Tie-break: '+(G.tie.why==='caller'?ws.join(' & ')+' called the winning number':ws.join(' & ')+' was next in turn after the caller')+'. Also had BINGO: '+G.tie.also.map(nameOf).join(', ')+')';
 }else{
+if(G.status==='playing')seenPlay=G.round;
 $('win').hidden=true;
 tb.textContent=away?awayText():!inGame?'Game in progress — you\'ll join next round':myTurn?(pendIdx>=0?'👆 Tap '+nums[pendIdx]+' again to call it':'Your turn — tap a number to call it'):'Waiting for '+nameOf(currentTurn())+' to call…';
 }
