@@ -89,6 +89,22 @@ export class Room extends DurableObject {
     this.sendAll({ t: "state", s: this.view() });
     await this.plan();
   }
+  /* a normal call while the game goes on: send only what changed (about 10x smaller than the full state) */
+  async callDone(prevSeq, before) {
+    const S = this.S;
+    if (S.status !== "playing") return this.broadcast();
+    const tk = S.round + "|" + S.turn + "|" + S.calls.length + "|" + S.status;
+    if (tk !== S.turnKey) { S.turnKey = tk; S.turnAt = Date.now() }
+    S.seq = Math.max((S.seq || 0) + 1, Date.now()); S.active = Date.now();
+    await this.ctx.storage.put("S", S);
+    const ln = {}; let any = false;
+    for (const t in S.players) { const v = S.players[t].lines || 0; if (v !== before[t]) { ln[t] = v; any = true } }
+    const last = S.last, d = { t: "d", q: prevSeq, seq: S.seq, n: last.n, by: last.by, turn: S.turn, tl: this.turnLeft() };
+    if (last.auto) d.a = 1; if (any) d.ln = ln;
+    this.sendAll(d);
+    await this.plan();
+  }
+  linesNow() { const o = {}; for (const t in this.S.players) o[t] = this.S.players[t].lines || 0; return o }
   async plan() {
     const S = this.S, now = Date.now();
     let at;
@@ -105,7 +121,7 @@ export class Room extends DurableObject {
   checkWins() {
     const S = this.S; if (S.status !== "playing") return;
     const set = new Set(S.calls), W = [];
-    S.order.forEach(t => { const p = S.players[t]; if (p && p.board && p.board.r === S.round) { p.lines = linesOn(p.board.nums, S.size, set); if (p.lines >= NEED) W.push(t) } });
+    S.order.forEach(t => { const p = S.players[t]; if (p && !p.left && p.board && p.board.r === S.round) { p.lines = linesOn(p.board.nums, S.size, set); if (p.lines >= NEED) W.push(t) } });
     if (!W.length) return;
     /* tie-break: the caller of the winning number wins; otherwise the next winner in turn order after the caller */
     const by = S.last && S.last.by; let w = W[0], why = "only";
@@ -150,7 +166,8 @@ export class Room extends DurableObject {
       case "call": {
         const n = +m.n;
         if (S.status !== "playing" || this.current() !== tok || !(n >= 1 && n <= S.size * S.size) || S.calls.includes(n)) return;
-        S.calls.push(n); S.last = { n, by: tok }; this.advance(); this.checkWins(); return this.broadcast();
+        const q = S.seq, before = this.linesNow();
+        S.calls.push(n); S.last = { n, by: tok }; this.advance(); this.checkWins(); return this.callDone(q, before);
       }
       case "lines": { const v = Math.max(0, Math.min(99, +m.n || 0)); if (!(p.board && p.board.r === S.round) && v !== p.lines) { p.lines = v; return this.broadcast() } return }
       case "bingo": {
@@ -259,7 +276,12 @@ export class Room extends DurableObject {
     if (S.status === "playing" && S.order.length && now - (S.turnAt || now) >= TURN_MS) {
       const cu = this.current(), left = [];
       for (let n = 1; n <= S.size * S.size; n++) if (!S.calls.includes(n)) left.push(n);
-      if (left.length) { const n = left[Math.floor(Math.random() * left.length)]; S.calls.push(n); S.last = { n, by: cu, auto: 1 }; this.advance(); this.checkWins(); changed = true }
+      if (left.length) {
+        const n = left[Math.floor(Math.random() * left.length)], q = S.seq, before = this.linesNow();
+        S.calls.push(n); S.last = { n, by: cu, auto: 1 }; this.advance(); this.checkWins();
+        if (!changed) return this.callDone(q, before);
+        changed = true;
+      }
     }
     if (changed) await this.broadcast(); else await this.plan();
   }
