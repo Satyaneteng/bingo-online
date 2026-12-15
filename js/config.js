@@ -21,3 +21,7 @@ window.METERED_TURN = { app: 'satyabingo', key: '9194c59bc4cc03105c3ceb4760da009
 
 /* If you run your own backend (see the /server folder), it creates this file for
  * you automatically. */
+
+/* Cloudflare game server: runs rooms, turns, wins and saving, so the game keeps going if the host's phone drops.
+   Leave it empty ('') to use phone-to-phone mode only. */
+window.BINGO_SERVER = 'https://bingo-online.it-satyaban.workers.dev';
