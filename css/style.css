@@ -213,3 +213,21 @@ button.act:active,button.small:active{transform:scale(.97)}
 .th-princess .cell.inline{background:linear-gradient(135deg,#9ff0ff,#6ab8ff);color:#0a2a5a;border-color:#fff;box-shadow:0 0 14px #9ff0ff}
 .th-princess .letter{background:linear-gradient(#ffe27a,#d9a21b);color:#5a1f7a;border-color:#fff3b0;text-shadow:0 1px 0 #fff6c8}
 .th-princess .letter.done{background:#c2185b;color:#ffe08a;border-color:#ffe08a;text-shadow:none}
+/* ---- line + BINGO letter effects (colours come from the current theme) ---- */
+#board{position:relative}
+.lnbar{position:absolute;height:6px;border-radius:3px;transform-origin:0 50%;background:linear-gradient(90deg,var(--fx1,#ff5fa2),var(--fx2,#ffd166));box-shadow:0 0 10px var(--fx1,#ff5fa2);pointer-events:none;z-index:3;animation:lnbar 1.2s ease forwards}
+@keyframes lnbar{0%{clip-path:inset(0 100% 0 0);opacity:1}45%{clip-path:inset(0 0 0 0);opacity:1}100%{clip-path:inset(0 0 0 0);opacity:0}}
+.lnpart{position:absolute;width:16px;height:16px;margin:-8px 0 0 -8px;background-size:contain;background-repeat:no-repeat;pointer-events:none;z-index:4;opacity:0;animation:lnpart 1s ease-out forwards}
+@keyframes lnpart{0%{opacity:0;transform:translate(0,0) scale(.3)}15%{opacity:1}100%{opacity:0;transform:translate(var(--dx),var(--dy)) rotate(var(--rot)) scale(1.1)}}
+.cell.lnfx{animation:lnfx .7s ease both;z-index:2}
+@keyframes lnfx{0%{transform:scale(1)}35%{transform:scale(1.22);filter:brightness(1.2)}100%{transform:scale(1)}}
+.letter.done{overflow:hidden;animation:lglow 2.6s ease-in-out infinite}
+.letter.done:nth-child(2){animation-delay:.3s}.letter.done:nth-child(3){animation-delay:.6s}.letter.done:nth-child(4){animation-delay:.9s}.letter.done:nth-child(5){animation-delay:1.2s}
+@keyframes lglow{0%,100%{box-shadow:0 0 0 0 transparent;transform:none}50%{box-shadow:0 0 14px 2px var(--glow,var(--fx1,#ff7ab8));transform:translateY(-2px)}}
+.letter.done::before{content:"";position:absolute;top:0;bottom:0;left:-60%;width:40%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.7),transparent);transform:skewX(-20deg);animation:lshine 2.6s ease-in-out infinite;pointer-events:none}
+.letter.done:nth-child(2)::before{animation-delay:.3s}.letter.done:nth-child(3)::before{animation-delay:.6s}.letter.done:nth-child(4)::before{animation-delay:.9s}.letter.done:nth-child(5)::before{animation-delay:1.2s}
+@keyframes lshine{0%{left:-60%}55%,100%{left:130%}}
+body.th-gen .letter.done::after{display:none}
+.letter.lpop{animation:lpop .8s cubic-bezier(.2,1.6,.4,1)}
+@keyframes lpop{0%{transform:scale(.6) rotate(-12deg)}60%{transform:scale(1.25) rotate(4deg)}100%{transform:none}}
+@media (prefers-reduced-motion:reduce){.letter.done,.letter.done::before,.cell.lnfx{animation:none}}
