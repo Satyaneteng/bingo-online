@@ -116,10 +116,10 @@ check();every(20*60*1000,check);}
 const SRV=String(window.BINGO_SERVER||'').replace(/\/+$/,'');
 let srvMode=false, srvCreate=false;
 function ServerConn(c){const h={},ws=new WebSocket(SRV.replace(/^http/,'ws')+'/room/'+c);
-const me={open:false,peer:'server',on(ev,f){(h[ev]=h[ev]||[]).push(f)},send(m){if(ws.readyState===1)ws.send(JSON.stringify(m))},close(){try{ws.close()}catch(e){}}};
+const me={open:false,peer:'server',on(ev,f){(h[ev]=h[ev]||[]).push(f)},send(m){if(ws.readyState===1)ws.send(JSON.stringify(m))},close(){try{ws.close()}catch(e){}end()}};
 const emit=(ev,a)=>(h[ev]||[]).forEach(f=>{try{f(a)}catch(e){console.error(e)}});
 let shut=false;const end=()=>{if(shut)return;shut=true;me.open=false;emit('close')};
-ws.onopen=()=>{me.open=true;me._was=true;emit('open')};ws.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch(x){return}emit('data',m)};ws.onclose=e=>{me.code=e.code;end()};ws.onerror=end;return me}
+ws.onopen=()=>{me.open=true;me._was=true;emit('open')};ws.onmessage=e=>{if(shut)return;let m;try{m=JSON.parse(e.data)}catch(x){return}emit('data',m)};ws.onclose=e=>{me.code=e.code;end()};ws.onerror=end;return me}
 const canConnect=()=>srvMode?!leaving:!!(peer&&!peer.destroyed);
 const awayText=()=>srvMode?'📶 Connection lost — reconnecting…':'⏳ Host is away — waiting for the host to come back…';
 function srvFallback(){const c=code,mk=srvCreate,res=resuming;cleanupPeer();srvMode=false;srvCreate=false;
@@ -276,10 +276,10 @@ const wd=setTimeout(()=>{if(conn!==hostConn||conn.open||leaving)return;hostConn=
 if(srvMode&&!G&&!resuming){srvFallback();return}
 if(tries<6){if(!G)homeMsg('Still connecting to '+code+'… (try '+(tries+2)+')');connectHost(first,tries+1)}
 else if(!G)homeMsg('Could not reach room '+code+'. Check the code and your internet, then tap Join again.');else markHostAway()},8000);
-conn.on('open',()=>{clearTimeout(wd);clearTimeout(retryTimer);lastPong=Date.now();pingTimer=1;conn.send({t:'join',tok:myTok,name:player,pid:myPid,create:srvMode&&srvCreate,size:N})});
+conn.on('open',()=>{clearTimeout(wd);clearTimeout(retryTimer);retryN=0;lastPong=Date.now();pingTimer=1;conn.send({t:'join',tok:myTok,name:player,pid:myPid,create:srvMode&&srvCreate,size:N})});
 conn.on('data',m=>{
 lastPong=Date.now();
-if(m.t==='state'){const firstState=!G;srvCreate=false;if(firstState)lsSet('bingo-room',{code,host:false,srv:srvMode,ts:Date.now()});if(m.s.status==='closed'){roomClosed=true;lsSet('bingo-room',null)}else if(hostAway){hostAway=false;sysMsg(srvMode?'📶 Reconnected — game continues':'Host is back — game resumed');G=null}applyState(m.s);if(firstState&&m.s.status!=='closed')enterRoomUI()}
+if(m.t==='state'){const firstState=!G;srvCreate=false;if(firstState)lsSet('bingo-room',{code,host:false,srv:srvMode,ts:Date.now()});if(m.s.status==='closed'){roomClosed=true;lsSet('bingo-room',null)}else if(hostAway){hostAway=false;clearTimeout(awayT);if(awayShown||!srvMode)sysMsg(srvMode?'📶 Reconnected — game continues':'Host is back — game resumed');awayShown=false;G=null}applyState(m.s);if(firstState&&m.s.status!=='closed')enterRoomUI()}
 else if(m.t==='pong'){if(m.q&&(!G||G.seq!==m.q)&&!roomClosed){try{conn.send({t:'sync'})}catch(e){}}}
 else if(m.t==='chat'||m.t==='vm')onChatMsg(m);
 else if(m.t==='sys')sysMsg(String(m.text||''));
@@ -298,9 +298,13 @@ every(3000,()=>{if(pingTimer)pingHost()});
 /* server mode safety net: during play, check every 6 s that this phone has the latest game */
 every(6000,()=>{if(srvMode&&G&&G.status==='playing'&&hostConn&&hostConn.open&&!hostAway)try{hostConn.send({t:'chk',q:G.seq})}catch(e){}});
 function pingHost(){if(leaving||isHost||roomClosed||hostAway)return;if(hostConn&&hostConn.open){try{hostConn.send({t:'ping'})}catch(e){}if(Date.now()-lastPong>14000){try{hostConn.close()}catch(e){}markHostAway()}}}
+let awayShown=false,awayT=null,retryN=0;
 function markHostAway(){
 if(leaving||isHost||roomClosed)return;
-if(G){if(!hostAway){hostAway=true;sysMsg(srvMode?'📶 Connection lost — reconnecting…':'Host is away — waiting for the host to come back…')}onlineRender()}
+if(G){if(!hostAway){hostAway=true;awayShown=!srvMode;
+/* server mode: a short blip reconnects silently; only say something if it lasts more than 3 s */
+if(srvMode){clearTimeout(awayT);awayT=setTimeout(()=>{if(hostAway&&!leaving){awayShown=true;sysMsg('📶 Connection lost — reconnecting…');onlineRender()}},3000)}
+else sysMsg('Host is away — waiting for the host to come back…')}onlineRender()}
 else{hostAway=true;roomMsg(srvMode?'📶 Connecting to the room…':'⏳ Looking for the host… you will join automatically when the host is back.')}
 scheduleRetry();
 }
@@ -310,7 +314,7 @@ $('msgs').textContent='';sysMsg('Looking for the host…');
 roomMsg('⏳ Looking for the host… you will join automatically when the host is back.');
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&hostAway&&!isHost&&!leaving&&!roomClosed&&canConnect()){clearTimeout(retryTimer);connectHost(false)}});
-function scheduleRetry(){clearTimeout(retryTimer);retryTimer=setTimeout(()=>{if(!leaving&&canConnect()&&!(hostConn&&hostConn.open))connectHost(false)},3000)}
+function scheduleRetry(){clearTimeout(retryTimer);const ms=srvMode?[300,1000,2000][retryN]||3000:3000;retryN++;retryTimer=setTimeout(()=>{if(!leaving&&canConnect()&&!(hostConn&&hostConn.open))connectHost(false)},ms)}
 let brokerTimer=null;
 function reconnectBroker(){
 clearTimeout(brokerTimer);if(leaving||!peer||peer.destroyed||!peer.disconnected)return;
@@ -372,7 +376,7 @@ G=st;if(mode==='online')onlineRender();
 function onlineRender(){
 if(!G)return;
 const st0=G;
-const inGame=G.order.includes(myTok), calls=G.calls, winners=G.winners||{}, amHost=G.host===myTok, away=hostAway&&!isHost, awayH=away&&!srvMode;
+const inGame=G.order.includes(myTok), calls=G.calls, winners=G.winners||{}, amHost=G.host===myTok, away=hostAway&&!isHost&&awayShown, awayH=away&&!srvMode;
 // players
 const PL=$('plist'), plKey=JSON.stringify([G.players,G.status,G.voice,currentTurn(),winners,away,amHost&&isHost,myTok,G.order]);
 if(PL._k!==plKey){PL._k=plKey;PL.textContent='';
@@ -463,6 +467,17 @@ $('sendBtn').onclick=sendChat;$('chatIn').addEventListener('keydown',e=>{if(e.ke
 function micOK(){if(!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)){$('chatNote').textContent='Calling needs a secure (https) page and a browser that supports the microphone. Open the game from its https link.';return false}return true}
 // ---------- live voice call (group, peer-to-peer audio) ----------
 let localStream=null, calls={}, muted=false, actx=null, meters={};
+/* echo guard (walkie-talkie style): when a friend is talking and my mic is mostly hearing them
+   (from my speaker or another phone nearby), my mic pauses for that moment so they never hear themselves back. */
+let egT=null,egHold=0,egDuck=false;
+function lvl(m){try{m.an.getByteTimeDomainData(m.buf);let s=0;for(let i=0;i<m.buf.length;i++){const v=(m.buf[i]-128)/128;s+=v*v}return Math.sqrt(s/m.buf.length)}catch(e){return 0}}
+function setMicOn(on){if(localStream)localStream.getAudioTracks().forEach(t=>t.enabled=on)}
+function echoGuard(){
+if(!localStream||muted){egDuck=false;return}
+let remote=0;for(const k in meters)if(k!=='me')remote=Math.max(remote,lvl(meters[k]));
+const mine=egDuck?0:(meters.me?lvl(meters.me):0),now=Date.now();
+if(remote>0.02&&mine<remote*2.2+0.01)egHold=now+350;
+const duck=now<egHold;if(duck!==egDuck){egDuck=duck;setMicOn(!duck)}}
 function audioCtx(){if(!actx){try{actx=new (window.AudioContext||window.webkitAudioContext)()}catch(e){}}return actx}
 function watch(key,stream){
 const ctx=audioCtx();if(!ctx||meters[key])return;
@@ -487,7 +502,7 @@ giveUp=setTimeout(()=>{if(!call._ok)kill()},20000);
 const watchIce=pc=>{pc.addEventListener('iceconnectionstatechange',()=>{const s=pc.iceConnectionState;
 if(s==='connected'||s==='completed')ok();
 else if(s==='failed'||s==='closed')kill();
-else if(s==='disconnected'){clearTimeout(dropT);dropT=setTimeout(()=>{const t=pc.iceConnectionState;if(t!=='connected'&&t!=='completed')kill()},6000)}
+else if(s==='disconnected'){clearTimeout(dropT);dropT=setTimeout(()=>{const t=pc.iceConnectionState;if(t!=='connected'&&t!=='completed')kill()},12000)}
 });const s=pc.iceConnectionState;if(s==='connected'||s==='completed')ok()};
 if(call.peerConnection)watchIce(call.peerConnection);else{let n=0;const iv=setInterval(()=>{if(call.peerConnection){clearInterval(iv);watchIce(call.peerConnection)}else if(++n>40||dead)clearInterval(iv)},250)}
 call.on('stream',s=>{
@@ -534,21 +549,27 @@ async function startVoice(){
 if(localStream)return;if(!micOK())return;
 try{localStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}})}catch(e){$('chatNote').textContent='Microphone blocked. Allow the microphone for this page in your browser settings.';return}
 for(const k in calls){try{calls[k]._end?calls[k]._end():calls[k].close()}catch(e){}}calls={};$('audioBox').textContent='';meters={};
-muted=false;watch('me',localStream);
+muted=false;watch('me',localStream);clearInterval(egT);egT=setInterval(echoGuard,100);egDuck=false;
 const c=audioCtx();if(c&&c.state==='suspended')c.resume();
 $('voiceBtn').textContent='📴 End call';$('voiceBtn').classList.add('on');$('muteBtn').hidden=false;$('muteBtn').textContent='🎙️ Mute';
 send({t:'voice',on:true});callStatus();
 }
 function stopVoice(silent){
 if(!localStream)return;
-localStream.getTracks().forEach(t=>t.stop());localStream=null;delete meters.me;
+clearInterval(egT);egDuck=false;localStream.getTracks().forEach(t=>t.stop());localStream=null;delete meters.me;
 for(const k in calls){try{calls[k].close()}catch(e){}}calls={};$('audioBox').textContent='';meters={};
 $('voiceBtn').textContent='📞 Call';$('voiceBtn').classList.remove('on');$('muteBtn').hidden=true;
 if(!silent){$('chatNote').textContent='You ended the call.';send({t:'voice',on:false})}
 }
+let voiceSeen={},voiceAnn=0;
 function syncVoice(){
 if(!G||!peer||mode!=='online')return;
-for(const pid in calls){const p=G.players.find(x=>x.pid===pid);const keep=p&&p.online&&(localStream||G.voice.includes(p.tok));if(!keep){const c=calls[pid];try{c._end?c._end():c.close()}catch(e){}delete calls[pid]}}
+const now=Date.now();G.voice.forEach(t=>voiceSeen[t]=now);
+/* after a network blip the server drops me from the call list: put myself back */
+if(localStream&&!hostAway&&!G.voice.includes(myTok)&&now-voiceAnn>3000){voiceAnn=now;send({t:'voice',on:true})}
+for(const pid in calls){const p=G.players.find(x=>x.pid===pid),c=calls[pid];
+/* a working call survives a short blip of that friend's game connection */
+const keep=p&&(p.online||c._ok)&&(localStream||G.voice.includes(p.tok)||(c._ok&&now-(voiceSeen[p.tok]||0)<20000));if(!keep){const c=calls[pid];try{c._end?c._end():c.close()}catch(e){}delete calls[pid]}}
 if(localStream){
 const myIdx=G.voice.indexOf(myTok);
 if(myIdx>=0)G.players.forEach(p=>{
@@ -560,7 +581,7 @@ if(j<0||j<myIdx){try{const c=peer.call(p.pid,localStream,CALL_OPTS);if(c)wireCal
 callStatus();
 }
 $('voiceBtn').onclick=()=>localStream?stopVoice():startVoice();
-$('muteBtn').onclick=()=>{if(!localStream)return;muted=!muted;localStream.getAudioTracks().forEach(t=>t.enabled=!muted);$('muteBtn').textContent=muted?'🔇 Unmute':'🎙️ Mute'};
+$('muteBtn').onclick=()=>{if(!localStream)return;muted=!muted;egDuck=false;egHold=0;localStream.getAudioTracks().forEach(t=>t.enabled=!muted);$('muteBtn').textContent=muted?'🔇 Unmute':'🎙️ Mute'};
 const sayBye=()=>{try{if(!isHost&&hostConn&&hostConn.open)hostConn.send({t:'bye'})}catch(e){}};
 window.addEventListener('beforeunload',e=>{sayBye();if(isHost&&S&&S.status==='playing'&&!leaving){e.preventDefault();e.returnValue=''}});
 window.addEventListener('pagehide',sayBye);
