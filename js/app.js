@@ -118,7 +118,7 @@ let srvMode=false, srvCreate=false;
 function ServerConn(c){const h={},ws=new WebSocket(SRV.replace(/^http/,'ws')+'/room/'+c);
 const me={open:false,peer:'server',on(ev,f){(h[ev]=h[ev]||[]).push(f)},send(m){if(ws.readyState===1)ws.send(JSON.stringify(m))},close(){try{ws.close()}catch(e){}end()}};
 const emit=(ev,a)=>(h[ev]||[]).forEach(f=>{try{f(a)}catch(e){console.error(e)}});
-let shut=false;const end=()=>{if(shut)return;shut=true;me.open=false;emit('close')};
+let shut=false;me._t=Date.now();const end=()=>{if(shut)return;shut=true;me._shut=true;me.open=false;emit('close')};
 ws.onopen=()=>{me.open=true;me._was=true;emit('open')};ws.onmessage=e=>{if(shut)return;let m;try{m=JSON.parse(e.data)}catch(x){return}emit('data',m)};ws.onclose=e=>{me.code=e.code;end()};ws.onerror=end;return me}
 const canConnect=()=>srvMode?!leaving:!!(peer&&!peer.destroyed);
 const awayText=()=>srvMode?'📶 Connection lost — reconnecting…':'⏳ Host is away — waiting for the host to come back…';
@@ -135,6 +135,12 @@ function roomMsg(t){$('roomMsg').textContent=t}
 function needPeer(){if(typeof Peer==='undefined'){homeMsg('Online play could not load. Check your internet connection and refresh. Solo play still works.');return false}return true}
 function nameOf(tok){const p=G&&G.players.find(x=>x.tok===tok);return p&&p.name?p.name:'A player'}
 function currentTurn(){return G&&G.order&&G.order.length?G.order[G.turn%G.order.length]:null}
+/* a tap shows at once (highlighted). If the server has not answered in 2 s, ask again; after 5.5 s with no
+   answer the link is treated as dead and replaced, so a tap is never silently lost. */
+let tapT=null;
+function tapCall(n){send({t:'call',n});clearTimeout(tapT);if(!srvMode||isHost||!G)return;const q=G.seq;
+tapT=setTimeout(()=>{if(!G||G.seq!==q||hostAway||leaving)return;try{hostConn.send({t:'sync'});hostConn.send({t:'call',n})}catch(e){}
+tapT=setTimeout(()=>{if(G&&G.seq===q&&!hostAway&&!leaving&&hostConn){try{hostConn.close()}catch(e){}markHostAway()}},3500)},2000)}
 function send(msg){if(isHost)hostHandle(myTok,msg);else if(hostConn&&hostConn.open)hostConn.send(msg)}
 // --- host side ---
 function startHost(c,restore){
@@ -270,15 +276,17 @@ else markHostAway();
 }
 function connectHost(first,tries){
 if(leaving||!canConnect())return;tries=tries||0;
+/* only one connection at a time: two at once make the server keep replacing one with the other */
+{const old=hostConn;hostConn=null;if(old)try{old.close()}catch(e){}}
 const conn=srvMode?ServerConn(code):peer.connect(PEER_PREFIX+code,{reliable:true});hostConn=conn;
 /* join watchdog: a link that never opens (blocked network path, lost handshake) is retried with a fresh one */
 const wd=setTimeout(()=>{if(conn!==hostConn||conn.open||leaving)return;hostConn=null;try{conn.close()}catch(e){}
 if(srvMode&&!G&&!resuming){srvFallback();return}
 if(tries<6){if(!G)homeMsg('Still connecting to '+code+'… (try '+(tries+2)+')');connectHost(first,tries+1)}
 else if(!G)homeMsg('Could not reach room '+code+'. Check the code and your internet, then tap Join again.');else markHostAway()},8000);
-conn.on('open',()=>{clearTimeout(wd);clearTimeout(retryTimer);retryN=0;lastPong=Date.now();pingTimer=1;conn.send({t:'join',tok:myTok,name:player,pid:myPid,create:srvMode&&srvCreate,size:N})});
+conn.on('open',()=>{if(conn!==hostConn){try{conn.close()}catch(e){}return}clearTimeout(wd);stopRetry();retryN=0;lastPong=Date.now();pingTimer=1;conn.send({t:'join',tok:myTok,name:player,pid:myPid,create:srvMode&&srvCreate,size:N})});
 conn.on('data',m=>{
-lastPong=Date.now();
+if(conn!==hostConn)return;lastPong=Date.now();
 if(m.t==='state'){const firstState=!G;srvCreate=false;if(firstState)lsSet('bingo-room',{code,host:false,srv:srvMode,ts:Date.now()});if(m.s.status==='closed'){roomClosed=true;lsSet('bingo-room',null)}else if(hostAway){hostAway=false;clearTimeout(awayT);if(awayShown||!srvMode)sysMsg(srvMode?'📶 Reconnected — game continues':'Host is back — game resumed');awayShown=false;G=null}applyState(m.s);if(firstState&&m.s.status!=='closed')enterRoomUI()}
 else if(m.t==='pong'){if(m.q&&(!G||G.seq!==m.q)&&!roomClosed){try{conn.send({t:'sync'})}catch(e){}}}
 else if(m.t==='chat'||m.t==='vm')onChatMsg(m);
@@ -297,7 +305,7 @@ conn.on('close',lost);conn.on('error',lost);
 every(3000,()=>{if(pingTimer)pingHost()});
 /* server mode safety net: during play, check every 6 s that this phone has the latest game */
 every(6000,()=>{if(srvMode&&G&&G.status==='playing'&&hostConn&&hostConn.open&&!hostAway)try{hostConn.send({t:'chk',q:G.seq})}catch(e){}});
-function pingHost(){if(leaving||isHost||roomClosed||hostAway)return;if(hostConn&&hostConn.open){try{hostConn.send({t:'ping'})}catch(e){}if(Date.now()-lastPong>14000){try{hostConn.close()}catch(e){}markHostAway()}}}
+function pingHost(){if(leaving||isHost||roomClosed||hostAway)return;if(hostConn&&hostConn.open){try{hostConn.send({t:'ping'})}catch(e){}if(Date.now()-lastPong>9000){try{hostConn.close()}catch(e){}markHostAway()}}}
 let awayShown=false,awayT=null,retryN=0;
 function markHostAway(){
 if(leaving||isHost||roomClosed)return;
@@ -313,8 +321,12 @@ $('codeShow').textContent=c;setMode('online');show('online');$('game').hidden=tr
 $('msgs').textContent='';sysMsg('Looking for the host…');
 roomMsg('⏳ Looking for the host… you will join automatically when the host is back.');
 }
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&hostAway&&!isHost&&!leaving&&!roomClosed&&canConnect()){clearTimeout(retryTimer);connectHost(false)}});
-function scheduleRetry(){clearTimeout(retryTimer);const ms=srvMode?[300,1000,2000][retryN]||3000:3000;retryN++;retryTimer=setTimeout(()=>{if(!leaving&&canConnect()&&!(hostConn&&hostConn.open))connectHost(false)},ms)}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&hostAway&&!isHost&&!leaving&&!roomClosed&&canConnect()){stopRetry();connectHost(false)}});
+let retryDue=0;
+function stopRetry(){clearTimeout(retryTimer);retryDue=0}
+const connecting=()=>srvMode&&hostConn&&!hostConn.open&&!hostConn._shut&&Date.now()-(hostConn._t||0)<8000;
+function scheduleRetry(){if(retryDue>Date.now())return;clearTimeout(retryTimer);const ms=srvMode?[500,1500,3000][retryN]||3000:3000;retryN++;retryDue=Date.now()+ms;
+retryTimer=setTimeout(()=>{retryDue=0;if(leaving||!canConnect()||(hostConn&&hostConn.open))return;if(connecting()){scheduleRetry();return}connectHost(false)},ms)}
 let brokerTimer=null;
 function reconnectBroker(){
 clearTimeout(brokerTimer);if(leaving||!peer||peer.destroyed||!peer.disconnected)return;
@@ -324,12 +336,12 @@ brokerTimer=setTimeout(reconnectBroker,4000);
 function healthCheck(){
 if(leaving)return;
 if(peer&&!peer.destroyed&&peer.disconnected)reconnectBroker();
-if(!isHost&&G&&!(hostConn&&hostConn.open)&&!roomClosed&&canConnect()){clearTimeout(retryTimer);connectHost(false)}
+if(!isHost&&G&&!(hostConn&&hostConn.open)&&!roomClosed&&canConnect()){stopRetry();connectHost(false)}
 try{syncVoice()}catch(e){}
 }
 window.addEventListener('online',()=>setTimeout(healthCheck,800));
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(healthCheck,300)});
-function cleanupPeer(){clearTimeout(brokerTimer);leaving=true;clearTimeout(restoreTimer);restoreTries=0;hostAway=false;resuming=false;pingTimer=null;clearTimeout(retryTimer);clearTimeout(openTimer);stopVoice(true);try{hostConn&&hostConn.close&&hostConn.close()}catch(e){}try{peer&&peer.destroy()}catch(e){}peer=null;hostConn=null;G=null;S=null;P=new Map()}
+function cleanupPeer(){clearTimeout(brokerTimer);leaving=true;clearTimeout(restoreTimer);restoreTries=0;hostAway=false;resuming=false;pingTimer=null;stopRetry();clearTimeout(openTimer);stopVoice(true);try{hostConn&&hostConn.close&&hostConn.close()}catch(e){}try{peer&&peer.destroy()}catch(e){}peer=null;hostConn=null;G=null;S=null;P=new Map()}
 // --- UI entry / exit ---
 function enterRoomUI(){
 $('codeShow').textContent=code;setMode('online');show('online');
@@ -420,7 +432,7 @@ const lastIdx=G.last?nums.indexOf(G.last.n):-1, myTurn=G.status==='playing'&&cur
 if(!myTurn||pendKey!==G.seq+'')pendIdx=-1;
 drawBoard(lastIdx,i=>myTurn&&!marked.has(i),i=>{
 /* one tap calls the number on every board size */
-pendIdx=-1;send({t:'call',n:nums[i]})});
+pendIdx=i;pendKey=G.seq+'';[...$('board').children].forEach((c,j)=>c.classList.toggle('pending',j===i));tapCall(nums[i])});
 [...$('board').children].forEach((c,j)=>c.classList.toggle('pending',j===pendIdx));
 $('board').classList.toggle('wait',!myTurn);$('board').classList.toggle('myturn',myTurn);
 if(inGame&&done.length!==lastLines){lastLines=done.length;send({t:'lines',n:done.length});if(G!==st0)return}
