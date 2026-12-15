@@ -33,18 +33,24 @@ return a;
 }
 function evaluate(){done=LINES.filter(l=>l.cells.every(i=>marked.has(i)));won=done.length>=NEED}
 /* the board is built once per new board; after that only the cells that changed are touched */
-let boardSigDraw='', tapFn=null;
+let boardSigDraw='', tapFn=null, fxSig='', fxSeen=new Set(), fxLetters=0;
 function drawBoard(lastIdx,canTap,onTap){
 const L=$('letters');if(L.children.length!==WORD.length){L.textContent='';[...WORD].forEach(ch=>{const d=document.createElement('div');d.className='letter';d.textContent=ch;L.appendChild(d)})}
 [...L.children].forEach((d,i)=>{const c='letter'+(i<Math.min(done.length,NEED)?' done':'');if(d.className!==c)d.className=c});
 const inLine=new Set(done.flatMap(l=>l.cells)), B=$('board'), sig=nums.join(',');tapFn=onTap;
 if(sig!==boardSigDraw||B.children.length!==nums.length){boardSigDraw=sig;const f=document.createDocumentFragment();
-nums.forEach((n,i)=>{const b=document.createElement('button');b.type='button';b.textContent=n;b.onclick=()=>tapFn&&tapFn(i);f.appendChild(b)});B.textContent='';B.appendChild(f)}
+nums.forEach((n,i)=>{const b=document.createElement('button');b.type='button';b.textContent=n;b.style.setProperty('--r',Math.floor(i/N));b.onclick=()=>tapFn&&tapFn(i);f.appendChild(b)});B.textContent='';B.appendChild(f)}
 const kids=B.children;
 nums.forEach((n,i)=>{const b=kids[i];
 const c='cell'+(marked.has(i)?' marked':'')+(inLine.has(i)?' inline':'')+(i===lastIdx?' called':'')+(b.classList.contains('pending')?' pending':'');
 if(b.className!==c)b.className=c;const dis=!canTap(i);if(b.disabled!==dis)b.disabled=dis;
 const al=n+(marked.has(i)?' crossed':'');if(b.getAttribute('aria-label')!==al)b.setAttribute('aria-label',al)});
+/* effects: a one-time sweep when a line completes, and a pop when its BINGO letter lights up */
+const lk=done.map(l=>l.cells.join('-')), nl=Math.min(done.length,NEED);
+if(sig!==fxSig){fxSig=sig}
+else{done.forEach((l,k)=>{if(!fxSeen.has(lk[k])&&window.bingoLineFx)setTimeout(()=>bingoLineFx(l.cells),30)});
+for(let k=fxLetters;k<nl;k++)if(window.bingoLetterFx)setTimeout(()=>bingoLetterFx(k),300)}
+fxSeen=new Set(lk);fxLetters=nl;
 }
 function show(view){$('home').hidden=view!=='home';$('room').hidden=view!=='online';$('game').hidden=view==='home';$('chatCard').hidden=view!=='online'}
 function setMode(m){
